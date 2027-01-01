@@ -22,7 +22,8 @@ public final class GbaActivity extends Activity {
     private AtomicFile backup;
     private static native int frame(int keys, int[] pixels, short[] audio);
     private final AtomicInteger keys = new AtomicInteger();
-    private volatile boolean running, sound;
+    private volatile boolean running, sound, resumed, destroyed;
+    private boolean initialized;
     private Thread worker;
     private TextView status;
     private Display panel;
@@ -90,26 +91,35 @@ public final class GbaActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
-        if(worker!=null) return;
+        resumed=true;
+        startWorker();
+    }
+    private void startWorker() {
+        if(worker!=null || !resumed || destroyed) return;
         running=true;
         worker=new Thread(this::runGuest,"gba-runtime"); worker.start();
     }
     private void runGuest() {
         AudioTrack track=null; long frames=0;
         try {
-            int initialized;
+            if (!initialized) {
+            int result;
             if(localJob!=null) {
-                try { initialized=resetLocal(CompileService.verifiedJob(this,localJob,localSha).getAbsolutePath()); }
+                try { result=resetLocal(CompileService.verifiedJob(this,localJob,localSha).getAbsolutePath()); }
                 catch(Exception error){showStatus("Local build rejected: "+error.getMessage());return;}
-            } else initialized=reset();
-            if(initialized!=0) { showStatus("Runtime initialization failed"); return; }
+            } else result=reset();
+            if(result!=0) { showStatus("Runtime initialization failed"); return; }
             if(backup!=null && backup.getBaseFile().exists()) {
                 try (FileInputStream in=backup.openRead()) {
                     byte[] data=in.readNBytes(131073);
                     if(data.length<=131072 && writeBackup(data)!=0) showStatus("Backup rejected: size mismatch");
                 } catch(IOException error) { showStatus("Backup read failed"); }
             }
+            initialized=true;
+            }
             long deadline=System.nanoTime();
+            int pending=0, offset=0;
+            short[] queued=new short[8192];
             while(running) {
                 int n=frame(keys.get(),pixels,samples);
                 if(n<0) { showStatus("Runtime error "+n); break; }
@@ -126,8 +136,12 @@ public final class GbaActivity extends Activity {
                     } catch(RuntimeException error) { if(track!=null) { track.release(); track=null; } sound=false; }
                 }
                 if(track!=null) {
-                    if(sound) track.write(samples,0,n,AudioTrack.WRITE_NON_BLOCKING);
-                    else { track.release(); track=null; }
+                    if(sound) {
+                        if(pending==0) { System.arraycopy(samples,0,queued,0,n); pending=n; offset=0; }
+                        int written=track.write(queued,offset,pending,AudioTrack.WRITE_NON_BLOCKING);
+                        if(written<0) { track.release(); track=null; sound=false; pending=0; showStatus("Audio output failed: "+written); }
+                        else { offset+=written; pending-=written; }
+                    } else { track.release(); track=null; pending=0; }
                 }
                 if((++frames%30)==1) showStatus("Guest frames: "+frames+" · native dispatches: "+calls());
                 deadline += 16742706L; // GBA: 280896 cycles / 16,777,216 Hz
@@ -137,7 +151,7 @@ public final class GbaActivity extends Activity {
             }
         } finally {
             if(track!=null) track.release();
-            if(backup!=null) {
+            if(initialized && backup!=null) {
                 byte[] data=new byte[131072];
                 int size=readBackup(data);
                 if(size>0) {
@@ -146,13 +160,24 @@ public final class GbaActivity extends Activity {
                     catch(IOException error) { if(out!=null) backup.failWrite(out); showStatus("Backup write failed"); }
                 }
             }
-            stop();
+            if(destroyed) { stop(); initialized=false; }
+            runOnUiThread(()->{
+                worker=null;
+                if(destroyed) { stop(); initialized=false; }
+                else if(resumed && !running) startWorker();
+            });
         }
     }
     private void showStatus(String s) { runOnUiThread(()->status.setText(s)); }
     @Override protected void onPause() {
-        running=false; keys.set(0);
-        if(worker!=null) { worker.interrupt(); try { worker.join(); } catch(InterruptedException e){ Thread.currentThread().interrupt(); } worker=null; }
+        resumed=false; running=false; keys.set(0);
+        if(worker!=null) worker.interrupt();
         super.onPause();
+    }
+    @Override protected void onDestroy() {
+        destroyed=true; resumed=false; running=false;
+        if(worker!=null) worker.interrupt();
+        else if(initialized) { stop(); initialized=false; }
+        super.onDestroy();
     }
 }
