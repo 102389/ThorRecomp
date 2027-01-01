@@ -26,7 +26,9 @@ public final class ImportActivity extends Activity {
     private TextView details, status, step;
     private Button select, prepare, receipt, launch, clear;
     private boolean busy, closed;
-    private boolean authorized;
+    private boolean authorized, localEngine;
+    private Button compileLocal, playLocal, sample;
+    private String readyJob;
     private int dp(int v) { return Math.round(v*getResources().getDisplayMetrics().density); }
     private TextView text(String s, int size, int color) {
         TextView t=new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color);
@@ -37,12 +39,14 @@ public final class ImportActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        try { getPackageManager().getServiceInfo(new ComponentName(this,CompileService.class),0); localEngine=true; }
+        catch(PackageManager.NameNotFoundException ignored) {}
         stored=new AtomicFile(new File(getFilesDir(),"selected-homebrew.bin"));
         ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true); scroll.setBackgroundColor(BG);
         LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL); col.setPadding(dp(20),dp(16),dp(20),dp(20));
         col.addView(text("THORRECOMP / GBA",13,BLUE));
         col.addView(text("Homebrew library",26,WHITE));
-        col.addView(text("Import → prepare request → build on computer → install → launch",14,MUTED));
+        col.addView(text(localEngine?"Import → recompile locally → play":"Import → prepare request → build on computer → install → launch",14,MUTED));
         LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setBackgroundColor(PANEL);
         box.setPadding(dp(14),dp(10),dp(14),dp(10)); col.addView(box);
         details=text("No program selected",17,WHITE); box.addView(details);
@@ -50,11 +54,19 @@ public final class ImportActivity extends Activity {
         CheckBox agree=new CheckBox(this); agree.setTextColor(WHITE); agree.setText("This is my original or expressly authorized trusted homebrew.");
         agree.setOnCheckedChangeListener((v,checked)->{authorized=checked; refresh();}); col.addView(agree);
         select=button("Import GBA / BIN file",()->pick(PICK,"application/octet-stream")); col.addView(select);
+        if(localEngine) {
+            sample=button("Use built-in test homebrew",this::importSample);col.addView(sample);
+            compileLocal=button("Recompile on this device (experimental)",this::compileOnDevice); col.addView(compileLocal);
+            playLocal=button("Play verified local build",()->{
+                if(readyJob!=null && authorized)startActivity(new Intent(this,GbaActivity.class).putExtra("local_job",readyJob).putExtra("local_sha",hash));
+            });col.addView(playLocal);
+            col.addView(text("Local pilot: trusted homebrew ≤64 KiB. Desktop export remains available if compilation fails.",14,MUTED));
+        }
         prepare=button("Prepare recompilation request",()->{
             Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"ThorRecomp-"+hash.substring(0,12)+".zip");
             startActivityForResult(i,EXPORT);
         }); col.addView(prepare);
-        col.addView(text("On-device C compilation is not implemented. Export a request, build it with the computer-side builder, then install the resulting APK through Android.",14,MUTED));
+        if(!localEngine) col.addView(text("Export a request, build it on a computer, then install the resulting APK.",14,MUTED));
         receipt=button("Import build receipt",()->pick(RECEIPT,"application/json")); col.addView(receipt);
         launch=button("Verify and launch installed homebrew",this::launchPrepared); col.addView(launch);
         clear=button("Remove selected program",this::clearSelected); col.addView(clear);
@@ -67,12 +79,15 @@ public final class ImportActivity extends Activity {
         if(select==null) return;
         boolean loaded=program!=null;
         select.setEnabled(!busy && authorized);
+        if(sample!=null)sample.setEnabled(!busy && authorized);
         prepare.setEnabled(!busy && authorized && loaded);
+        if(compileLocal!=null)compileLocal.setEnabled(!busy && authorized && loaded && program.length<=65536);
+        if(playLocal!=null)playLocal.setEnabled(!busy && authorized && loaded && readyJob!=null);
         receipt.setEnabled(!busy && loaded);
         launch.setEnabled(!busy && loaded && expectedSigner!=null);
         clear.setEnabled(!busy && loaded);
         details.setText(loaded ? (name==null?"Selected homebrew":name)+"\n"+program.length+" bytes · SHA-256 "+hash.substring(0,12)+"…" : "No program selected");
-        step.setText(busy?"Working…":!loaded?"Awaiting import":expectedSigner==null?"Imported · desktop build required":"Build receipt matched · installation not yet verified");
+        step.setText(busy?"Working…":!loaded?"Awaiting import":readyJob!=null?"Local build verified":expectedSigner==null?(localEngine?"Imported · ready to compile":"Imported · desktop build required"):"Build receipt matched · installation not yet verified");
     }
     private void pick(int request,String mime) {
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
@@ -123,7 +138,7 @@ public final class ImportActivity extends Activity {
                     String sha=HomebrewRequest.hash(data), label=displayName(uri);
                     persist(data);
                     getPreferences(MODE_PRIVATE).edit().putString("sha",sha).putString("name",label).remove("signer").commit();
-                    done(()->{program=data;hash=sha;name=label;expectedSigner=null;status.setText("Imported privately. Prepare a request to continue.");});
+                    done(()->{program=data;hash=sha;name=label;expectedSigner=null;readyJob=null;status.setText("Imported privately. Choose a recompilation method.");});
                 } catch(Exception e) { fail(e); }
             });
         } else if(request==EXPORT && program!=null && authorized) {
@@ -156,8 +171,50 @@ public final class ImportActivity extends Activity {
         }
     }
     private void clearSelected() {
-        stored.delete(); getPreferences(MODE_PRIVATE).edit().clear().apply(); program=null;hash=null;name=null;expectedSigner=null;
+        readyJob=null; stored.delete(); getPreferences(MODE_PRIVATE).edit().clear().apply(); program=null;hash=null;name=null;expectedSigner=null;
         status.setText("Selection removed. Exported files and separately installed APKs are unchanged."); refresh();
+    }
+    private void importSample() {
+        if(!localEngine||busy||!authorized)return;
+        setBusy(true);
+        io.submit(()->{
+            try {
+                byte[] data;
+                try(InputStream in=getAssets().open("compiler/palette.bin")){data=HomebrewRequest.readBounded(in,65536);}
+                HomebrewRequest.validate(data);
+                String sha=HomebrewRequest.hash(data);
+                persist(data);
+                getPreferences(MODE_PRIVATE).edit().putString("sha",sha).putString("name","Original palette test").remove("signer").commit();
+                done(()->{program=data;hash=sha;name="Original palette test";expectedSigner=null;readyJob=null;status.setText("Built-in test loaded. Recompile on this device.");});
+            } catch(Exception e){fail(e);}
+        });
+    }
+    private void compileOnDevice() {
+        if(!localEngine||!authorized||program==null||busy||program.length>65536)return;
+        final String job=java.util.UUID.randomUUID().toString().replace("-","");
+        final String sha=hash;
+        final byte[] input=program;
+        readyJob=null;
+        setBusy(true);status.setText("Compiling with upstream GBA + TinyCC…");
+        try {
+            File dir=CompileService.jobDirectory(this,job);
+            if(!dir.mkdir())throw new IOException("Job directory unavailable");
+            try(FileOutputStream out=new FileOutputStream(new File(dir,"program.bin"))){out.write(input);}
+            android.os.Handler h=new android.os.Handler(android.os.Looper.getMainLooper());
+            final boolean[] completed={false};
+            android.os.ResultReceiver receiver=new android.os.ResultReceiver(h){
+                @Override protected void onReceiveResult(int code,Bundle result){
+                    if(completed[0]||closed)return;
+                    completed[0]=true;
+                    readyJob=code==1&&sha.equals(hash)?job:null;
+                    status.setText(result.getString("message","Compiler returned no diagnostics"));setBusy(false);
+                }
+            };
+            startService(new Intent(this,CompileService.class).putExtra("job",job).putExtra("sha",sha).putExtra("result",receiver));
+            h.postDelayed(()->{
+                if(!completed[0]&&!closed){completed[0]=true;status.setText("Compiler worker stopped or failed; no output approved.");setBusy(false);}
+            },CompileService.TIMEOUT_MS+3000);
+        } catch(Exception e){fail(e);}
     }
     private void launchPrepared() {
         if(hash==null || expectedSigner==null) return;
