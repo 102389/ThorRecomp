@@ -1,6 +1,6 @@
 # License and provenance policy
 
-Repository is public, not yet assigned a blanket license. Maintainer must choose the license for original ThorRecomp code before distribution; third-party licenses remain intact. Public access alone is not permission to copy or redistribute. No upstream code has been vendored or forked into this scaffold.
+Original ThorRecomp code and documentation are licensed under the [MIT License](LICENSE), as approved by the maintainer on December 31, 2026. Third-party code and modifications remain under their respective licenses; public access alone is not permission to redistribute. The alpha uses only the pinned, audited GBA components described in the experimental build documentation, not the other planned console candidates.
 
 | Candidate | Preliminary license note (verify pinned source and dependencies) |
 | --- | --- |
