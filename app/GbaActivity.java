@@ -23,7 +23,7 @@ public final class GbaActivity extends Activity {
     private static native int frame(int keys, int[] pixels, short[] audio);
     private final AtomicInteger keys = new AtomicInteger();
     private volatile boolean running, sound, resumed, destroyed;
-    private boolean initialized;
+    private volatile boolean initialized;
     private Thread worker;
     private TextView status;
     private Display panel;
@@ -160,7 +160,6 @@ public final class GbaActivity extends Activity {
                     catch(IOException error) { if(out!=null) backup.failWrite(out); showStatus("Backup write failed"); }
                 }
             }
-            if(destroyed) { stop(); initialized=false; }
             runOnUiThread(()->{
                 worker=null;
                 if(destroyed) { stop(); initialized=false; }
