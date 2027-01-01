@@ -15,11 +15,29 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Locate or install Android command-line tools
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          mkdir -p "$sdk"
+          manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
+          if [[ -z "$manager" ]]; then
+            curl --retry 3 -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$RUNNER_TEMP/android-tools.zip"
+            unzip -q "$RUNNER_TEMP/android-tools.zip" -d "$RUNNER_TEMP/android-tools"
+            mkdir -p "$sdk/cmdline-tools/12.0"
+            cp -a "$RUNNER_TEMP/android-tools/cmdline-tools/." "$sdk/cmdline-tools/12.0/"
+            manager="$sdk/cmdline-tools/12.0/bin/sdkmanager"
+          fi
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$(dirname "$manager")" >> "$GITHUB_PATH"
+          "$manager" --sdk_root="$sdk" --version
       - name: Install pinned toolchains
         run: |
           rustup toolchain install 1.88.0 --profile default --target aarch64-linux-android
           rustup override set 1.88.0
-          sdkmanager 'ndk;27.3.13750724' 'platforms;android-35' 'build-tools;35.0.0'
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+          sdkmanager --sdk_root="$ANDROID_HOME" 'ndk;27.3.13750724' 'platforms;android-35' 'build-tools;35.0.0'
       - name: Stage previously audited dependencies
         run: |
           set -euo pipefail
