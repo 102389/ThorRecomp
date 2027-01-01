@@ -56,6 +56,7 @@ impl Backend for Gba {
         rust.push_str("}\n");
         Ok(Artifact {
             rust,
+            c11: Vec::new(),
             diagnostic: "ARM immediate fixture only",
         })
     }

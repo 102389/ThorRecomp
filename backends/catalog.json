@@ -36,7 +36,7 @@
       "implemented": false,
       "pinned_revision": "de4edf59b872d887046d6a3b005e2df551b6d44c",
       "android_verified": false,
-      "notes": "Host ARM decoder and two-instruction fixture only. Device and game support unverified."
+      "notes": "Pinned upstream analyzer, C11 emitter and machine linked through registry/Android ARM64 pilot; original ARM and Thumb fixtures passed host checks. Full compatibility and device verification pending."
     },
     {
       "id": "n64",
