@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class GbaActivity extends Activity {
     static { System.loadLibrary("thor_gba"); }
     private static native int reset();
+    private static native int resetLocal(String dir);
+    private String localJob,localSha;
     private static native void stop();
     private static native long calls();
     private static native int readBackup(byte[] data);
@@ -43,10 +45,15 @@ public final class GbaActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if(getPackageName().equals("org.thorrecomp.gba.manager")){
+            localJob=getIntent().getStringExtra("local_job");localSha=getIntent().getStringExtra("local_sha");
+        }
         try (InputStream in=getAssets().open("program.sha256")) {
             String hash = new String(in.readNBytes(64), java.nio.charset.StandardCharsets.US_ASCII);
             if(hash.matches("[0-9a-f]{64}")) backup=new AtomicFile(new File(getFilesDir(),hash+".sav"));
         } catch(IOException ignored) { }
+        if(localJob!=null && localSha!=null && localSha.matches("[0-9a-f]{64}"))
+            backup=new AtomicFile(new File(getFilesDir(),localSha+".sav"));
         LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(18,18,18,18); col.setBackgroundColor(0xff0b1522);
         TextView title = new TextView(this); title.setText("ThorRecomp · GBA runtime");
@@ -90,7 +97,12 @@ public final class GbaActivity extends Activity {
     private void runGuest() {
         AudioTrack track=null; long frames=0;
         try {
-            if(reset()!=0) { showStatus("Runtime initialization failed"); return; }
+            int initialized;
+            if(localJob!=null) {
+                try { initialized=resetLocal(CompileService.verifiedJob(this,localJob,localSha).getAbsolutePath()); }
+                catch(Exception error){showStatus("Local build rejected: "+error.getMessage());return;}
+            } else initialized=reset();
+            if(initialized!=0) { showStatus("Runtime initialization failed"); return; }
             if(backup!=null && backup.getBaseFile().exists()) {
                 try (FileInputStream in=backup.openRead()) {
                     byte[] data=in.readNBytes(131073);

@@ -1,5 +1,7 @@
 # GBA importer and desktop-assisted recompilation — v0.3-dev
 
+For the later experimental on-device compiler build, see [GBA-ONDEVICE.md](GBA-ONDEVICE.md). This document describes the desktop-assisted v0.3-dev workflow only.
+
 ## What is implemented
 
 The separate manager package `org.thorrecomp.gba.manager` starts at a temporary native Android importer screen. One selected trusted homebrew is copied into app-private storage using Android's Storage Access Framework, with a 256 KiB upper bound and 4-byte alignment requirement. The user explicitly confirms authorization. SHA-256 identifies input; this basic validation does not prove GBA compatibility or safety. The previous runtime diagnostic remains available from the manager. No network, broad file-system permissions, automatic APK installation or external native-library loading.
