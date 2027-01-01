@@ -28,6 +28,7 @@ public final class CompileService extends Service {
         };
         handler.postDelayed(timeout,TIMEOUT_MS);
         new Thread(()->{
+            long started=System.nanoTime();
             String failure=null;
             try {
                 File dir=jobDirectory(this,job);
@@ -52,7 +53,7 @@ public final class CompileService extends Service {
                     Files.write(new File(dir,"verified.txt").toPath(),(sha+"\n"+elf+"\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
                 }
             } catch(Exception e){failure=e.getMessage()==null?"Compiler failed":e.getMessage();}
-            if(failure!=null)CrashDiagnostics.event(this,"compiler","Compilation failed (see on-screen compiler message)");
+            if(failure!=null)CrashDiagnostics.event(this,"compiler","Elapsed ms: "+((System.nanoTime()-started)/1000000)+"; "+failure.replaceAll("/[^\\s:]+/","[path]/"));
             final String result=failure;
             handler.post(()->{
                 handler.removeCallbacks(timeout);
