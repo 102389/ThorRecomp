@@ -43,6 +43,26 @@ final class CrashDiagnostics {
             try(FileOutputStream out=new FileOutputStream(file)){out.write(data,0,length);}
         } catch(IOException|RuntimeException ignored) {}
     }
+    static void install(Context c) {
+        Context app=c.getApplicationContext();
+        Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
+            try {
+                StringBuilder report=new StringBuilder("Java crash\n"+new Date()+"\nProcess: "+android.app.Application.getProcessName()+"\n");
+                Throwable cause=error;
+                for(int depth=0;cause!=null&&depth<8;depth++,cause=cause.getCause()) {
+                    report.append("Exception: ").append(cause.getClass().getName()).append('\n');
+                    StackTraceElement[] frames=cause.getStackTrace();
+                    for(int i=0;i<Math.min(frames.length,128);i++)report.append("  at ").append(frames[i]).append('\n');
+                }
+                store(app,"java-"+UUID.randomUUID(),report.toString());
+            } catch(Throwable ignored) {}
+            finally {
+                if(previous!=null)previous.uncaughtException(thread,error);
+                else { android.os.Process.killProcess(android.os.Process.myPid()); System.exit(10); }
+            }
+        });
+    }
     static void event(Context c,String component,String code) {
         store(c,"event-"+UUID.randomUUID(),new Date()+"\n"+component+"\n"+code+"\n");
     }
