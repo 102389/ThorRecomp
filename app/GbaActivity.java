@@ -118,8 +118,9 @@ public final class GbaActivity extends Activity {
             initialized=true;
             }
             long deadline=System.nanoTime();
-            int pending=0, offset=0;
-            short[] queued=new short[8192];
+            int pending=0, head=0;
+            long dropped=0;
+            short[] queued=new short[16384];
             while(running) {
                 int n=frame(keys.get(),pixels,samples);
                 if(n<0) { showStatus("Runtime error "+n); break; }
@@ -137,13 +138,30 @@ public final class GbaActivity extends Activity {
                 }
                 if(track!=null) {
                     if(sound) {
-                        if(pending==0) { System.arraycopy(samples,0,queued,0,n); pending=n; offset=0; }
-                        int written=track.write(queued,offset,pending,AudioTrack.WRITE_NON_BLOCKING);
-                        if(written<0) { track.release(); track=null; sound=false; pending=0; showStatus("Audio output failed: "+written); }
-                        else { offset+=written; pending-=written; }
-                    } else { track.release(); track=null; pending=0; }
+                        if ((n & 1)!=0 || n>samples.length) { showStatus("Invalid stereo audio batch"); break; }
+                        int overflow=Math.max(0,pending+n-queued.length);
+                        if(overflow>0) {
+                            head=(head+overflow)%queued.length; pending-=overflow; dropped+=overflow;
+                        }
+                        int tail=(head+pending)%queued.length;
+                        int first=Math.min(n,queued.length-tail);
+                        System.arraycopy(samples,0,queued,tail,first);
+                        System.arraycopy(samples,first,queued,0,n-first);
+                        pending+=n;
+                        while(pending>0) {
+                            int request=Math.min(pending,queued.length-head);
+                            int written=track.write(queued,head,request,AudioTrack.WRITE_NON_BLOCKING);
+                            if(written<0 || written>request || (written&1)!=0) {
+                                track.release(); track=null; sound=false; pending=0; head=0;
+                                showStatus("Audio output failed: "+written); break;
+                            }
+                            if(written==0) break;
+                            head=(head+written)%queued.length; pending-=written;
+                            if(written<request) break;
+                        }
+                    } else { track.release(); track=null; pending=0; head=0; }
                 }
-                if((++frames%30)==1) showStatus("Guest frames: "+frames+" · native dispatches: "+calls());
+                if((++frames%30)==1) showStatus("Guest frames: "+frames+" · native dispatches: "+calls()+" · dropped audio frames: "+(dropped/2));
                 deadline += 16742706L; // GBA: 280896 cycles / 16,777,216 Hz
                 long wait=deadline-System.nanoTime();
                 if(wait>0) java.util.concurrent.locks.LockSupport.parkNanos(wait);
