@@ -1,0 +1,50 @@
+name: GBA audio hotfix build
+on:
+  push:
+    branches: [fix/audio-hotfix-v0.4.1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install pinned toolchains
+        run: |
+          rustup toolchain install 1.88.0 --profile default --target aarch64-linux-android
+          rustup override set 1.88.0
+          sdkmanager 'ndk;27.3.13750724' 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Stage previously audited dependencies
+        run: |
+          set -euo pipefail
+          rev=de4edf59b872d887046d6a3b005e2df551b6d44c
+          while read -r hash path; do
+            mkdir -p "build/gba-upstream/$(dirname "$path")"
+            curl --retry 3 -fsSL "https://raw.githubusercontent.com/JRickey/gba-recomp/$rev/$path" -o "build/gba-upstream/$path"
+          done < backends/gba/runtime-sources.sha256
+          mkdir -p build/gba-runtime build/gba-tcc-deps
+          curl --retry 3 -fsSL https://static.crates.io/crates/libc/libc-0.2.186.crate -o build/gba-runtime/libc.crate
+          curl --retry 3 -fsSL "https://raw.githubusercontent.com/JRickey/gba-recomp/$rev/crates/recomp-core/src/tcc.rs" -o build/gba-upstream/crates/recomp-core/src/tcc.rs
+          curl --retry 3 -fsSL https://codeload.github.com/TinyCC/tinycc/tar.gz/a338258d309c888bde96b2d1f206299231a54ddf -o build/gba-tcc-deps/tinycc.tar.gz
+          curl --retry 3 -fsSL https://static.crates.io/crates/libloading/libloading-0.8.9.crate -o build/gba-tcc-deps/libloading.crate
+          curl --retry 3 -fsSL https://static.crates.io/crates/cfg-if/cfg-if-1.0.4.crate -o build/gba-tcc-deps/cfg-if.crate
+      - name: Build and run existing host tests
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          GBA_ONDEVICE=yes bash apk-builder/build-gba.sh
+          sha256sum build/ThorRecomp-GBA-local-compiler-arm64.apk > build/APK.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThorRecomp-audio-hotfix-ARM64-test
+          path: |
+            build/ThorRecomp-GBA-local-compiler-arm64.apk
+            build/APK.sha256
+          if-no-files-found: error
