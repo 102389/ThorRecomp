@@ -1,0 +1,19 @@
+--- a/tccelf.c
++++ b/tccelf.c
+@@ -2367,6 +2367,8 @@
+         if (has_tls)
+             ++phnum;
+     }
++    /* ThorRecomp: generated code never executes stack trampolines. */
++    ++phnum;
+     d->phnum = phnum;
+     d->phdr = tcc_mallocz(phnum * sizeof(ElfW(Phdr)));
+ 
+@@ -2515,6 +2517,7 @@
+             ph->p_align = tls_start_sec->sh_addralign;
+         }
+     }
++    fill_phdr(++ph, PT_GNU_STACK, NULL)->p_flags |= PF_W;
+     if (d->interp)
+         fill_phdr(&d->phdr[1], PT_INTERP, d->interp);
+     if (phfill) {
