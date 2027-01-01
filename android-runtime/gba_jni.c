@@ -49,3 +49,30 @@ JNIEXPORT jint JNICALL Java_org_thorrecomp_gba_GbaActivity_writeBackup(JNIEnv *e
     (*env)->ReleaseByteArrayElements(env, data, p, JNI_ABORT);
     return result;
 }
+
+#ifdef THOR_GBA_ONDEVICE
+extern int32_t thor_gba_compile_local(const char *, const char *, const char *, char *, size_t);
+extern int32_t thor_gba_reset_local(const char *);
+JNIEXPORT jstring JNICALL Java_org_thorrecomp_gba_CompileService_compileNative(JNIEnv *e,jclass c,jstring dir,jstring lib,jstring inc) {
+    (void)c;
+    const char *d=(*e)->GetStringUTFChars(e,dir,NULL);
+    const char *l=(*e)->GetStringUTFChars(e,lib,NULL);
+    const char *i=(*e)->GetStringUTFChars(e,inc,NULL);
+    char error[1024]={0};
+    int code=-1;
+    if(d&&l&&i) code=thor_gba_compile_local(d,l,i,error,sizeof(error));
+    if(d)(*e)->ReleaseStringUTFChars(e,dir,d);
+    if(l)(*e)->ReleaseStringUTFChars(e,lib,l);
+    if(i)(*e)->ReleaseStringUTFChars(e,inc,i);
+    if(code==0)return NULL;
+    // Native diagnostics may contain non-ASCII paths. Guarantee valid JNI text.
+    for(size_t n=0;error[n];n++)if((unsigned char)error[n]>127)error[n]='?';
+    return (*e)->NewStringUTF(e,error[0]?error:"Native compiler failed");
+}
+JNIEXPORT jint JNICALL Java_org_thorrecomp_gba_GbaActivity_resetLocal(JNIEnv *e,jclass c,jstring dir) {
+    (void)c; const char *d=(*e)->GetStringUTFChars(e,dir,NULL);
+    if(!d)return -1;
+    int32_t result=thor_gba_reset_local(d);
+    (*e)->ReleaseStringUTFChars(e,dir,d);return result;
+}
+#endif
