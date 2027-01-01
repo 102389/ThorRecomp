@@ -4,7 +4,7 @@
     <queries>
         <intent><action android:name="org.thorrecomp.gba.PLAY_PREPARED"/></intent>
     </queries>
-    <application android:extractNativeLibs="true" android:allowBackup="false" android:label="ThorRecomp GBA Manager"
+    <application android:name="org.thorrecomp.gba.DiagnosticsApplication" android:extractNativeLibs="true" android:allowBackup="false" android:label="ThorRecomp GBA Manager"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name="org.thorrecomp.gba.GbaActivity" android:process=":runtime" android:exported="false"/>
         <service android:name="org.thorrecomp.gba.CompileService" android:process=":compiler" android:exported="false"/>
