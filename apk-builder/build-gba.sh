@@ -41,7 +41,7 @@ fi
 "$ndk/aarch64-linux-android33-clang" "${jni_flags[@]}" -shared -O2 -fPIC -Wl,--no-undefined,-z,noexecstack,-z,max-page-size=16384 \
     -Wl,-soname,libthor_gba.so android-runtime/gba_jni.c "$native" \
     -ldl -llog -lm -o "$out/lib/arm64-v8a/libthor_gba.so"
-javac --release 11 -cp "$ANDROID_JAR" -d "$out/classes" app/GbaActivity.java app/HomebrewRequest.java app/ImportActivity.java app/CompileService.java app/CrashDiagnostics.java
+javac --release 11 -cp "$ANDROID_JAR" -d "$out/classes" app/GbaActivity.java app/HomebrewRequest.java app/ImportActivity.java app/CompileService.java app/CrashDiagnostics.java app/DiagnosticsApplication.java
 d8 --min-api 33 --lib "$ANDROID_JAR" --output "$out" "$out"/classes/org/thorrecomp/gba/*.class
 hash=$(cat "$out/assets/program.sha256")
 package=org.thorrecomp.gba.manager
