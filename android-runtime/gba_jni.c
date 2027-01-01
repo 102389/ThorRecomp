@@ -76,3 +76,10 @@ JNIEXPORT jint JNICALL Java_org_thorrecomp_gba_GbaActivity_resetLocal(JNIEnv *e,
     (*e)->ReleaseStringUTFChars(e,dir,d);return result;
 }
 #endif
+
+extern size_t thor_gba_diagnostic(uint8_t *, size_t);
+JNIEXPORT jstring JNICALL Java_org_thorrecomp_gba_GbaActivity_diagnostic(JNIEnv *e,jclass c) {
+    (void)c; uint8_t buf[1024]={0};
+    thor_gba_diagnostic(buf,sizeof(buf));
+    return (*e)->NewStringUTF(e,(const char *)buf);
+}
