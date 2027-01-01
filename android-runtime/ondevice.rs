@@ -124,10 +124,13 @@ fn load(program: Vec<u8>, libpath: &Path) -> Result<Runner,String> {
 fn check(program: &[u8], path: &Path) -> Result<(), String> {
     let mut native=load(program.to_vec(), path)?;
     let mut reference=Runner::new_program(program.to_vec(), vec![]);
-    for key in [0,1,0] {
+    for frame in 0..120 {
+        let key = if (frame / 20) % 2 == 0 { 0 } else { 1 };
         if !native.frame(key,true) || !reference.frame(key,false) ||
             native.machine.bus.framebuffer != reference.machine.bus.framebuffer ||
             native.machine.bus.audio_buf != reference.machine.bus.audio_buf ||
+            native.machine.cpu.regs != reference.machine.cpu.regs ||
+            native.machine.cpu.cpsr != reference.machine.cpu.cpsr ||
             native.machine.bus.unhandled_swis != 0 {
             return Err("native/reference differential check failed".into());
         }
@@ -180,7 +183,7 @@ mod tests {
             let input=fs::read(root.join(sample)).unwrap();
             compile(&input,&dir,&libdir,&inc).unwrap();
             check(&input,&dir.join("guest.so")).unwrap();
-            println!("{sample}: upstream TinyCC compiled shared object; three frames and audio match reference");
+            println!("{sample}: upstream TinyCC compiled shared object; 120 frames, CPU registers, CPSR and audio match reference");
         }
     }
 }
