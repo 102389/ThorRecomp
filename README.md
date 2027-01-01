@@ -2,7 +2,7 @@
 
 A modular console recompilation research framework designed for the AYN Thor. The goal is to coordinate independently maintained, license-compliant recompilation backends, optimize them for Snapdragon/Adreno hardware, and eventually generate native Android ARM64 applications for supported, authorized software.
 
-> Experimental GBA AOT runtime and authorized-homebrew importer with desktop-assisted recompilation. No broad gameplay support or physical device verification.
+> Experimental GBA AOT runtime and authorized-homebrew importer; desktop-assisted recompilation and an on-device TinyCC pilot. No broad gameplay support or physical device verification.
 
 ## Scope
 - Android 13 (API 33), arm64-v8a.
@@ -42,7 +42,7 @@ Backend availability depends on upstream terms, runtime completeness, authorized
 - [Backend catalog](backends/catalog.json)
 
 ## Building
-See [importer and desktop-assisted recompilation](GBA-IMPORTER.md), [GBA runtime development](GBA-INTEGRATION.md) and [the original development smoke build](DEVELOPMENT.md). Use original homebrew and authorized test inputs; do not commit proprietary code, game assets, firmware, credentials, keys or generated game binaries.
+See [on-device GBA compiler pilot](GBA-ONDEVICE.md), [importer and desktop-assisted recompilation](GBA-IMPORTER.md), [GBA runtime development](GBA-INTEGRATION.md) and [the original development smoke build](DEVELOPMENT.md). Use original homebrew and authorized test inputs; do not commit proprietary code, game assets, firmware, credentials, keys or generated game binaries.
 
 ThorRecomp is independent of AYN and the upstream projects; no endorsement is implied.
 
