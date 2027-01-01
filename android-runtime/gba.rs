@@ -53,6 +53,17 @@ impl Runner {
 }
 static RUNNER: Mutex<Option<Runner>> = Mutex::new(None);
 #[no_mangle]
+pub unsafe extern "C" fn thor_gba_diagnostic(out: *mut u8, cap: usize) -> usize {
+    if out.is_null() || cap==0 { return 0; }
+    let Ok(lock)=RUNNER.try_lock() else { return 0; };
+    let Some(r)=lock.as_ref() else { return 0; };
+    let msg=format!("Guest PC={:08x} CPSR={:08x} registers={:08x?} native_calls={} fallback={}",
+        r.machine.cpu.regs[15],r.machine.cpu.cpsr,r.machine.cpu.regs,r.native_calls,r.fallback);
+    let n=msg.len().min(cap-1);
+    unsafe { std::ptr::copy_nonoverlapping(msg.as_ptr(),out,n); *out.add(n)=0; }
+    n
+}
+#[no_mangle]
 pub extern "C" fn thor_gba_reset() -> i32 {
     match RUNNER.lock() {
         Ok(mut lock) => { *lock = Some(Runner::new()); 0 }
