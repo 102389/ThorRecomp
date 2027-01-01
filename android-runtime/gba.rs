@@ -1,6 +1,8 @@
 // Runtime for the original palette fixture. Linked to upstream GBA machine and AOT C.
 use gba_core::{Machine, capi::{RcgBlock, RT_API}, cpu::FLAG_I};
 use std::sync::Mutex;
+mod dispatch_trace;
+use dispatch_trace::DispatchTrace;
 #[cfg(target_os="android")]
 unsafe extern "C" { fn android_set_abort_message(msg: *const std::ffi::c_char); }
 #[no_mangle]
@@ -43,13 +45,13 @@ mod ondevice;
 use ondevice::analyze;
 #[cfg(gba_ondevice)]
 fn fnv64(bytes: &[u8]) -> u64 { bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3)) }
-struct Runner { machine: Machine, native_calls: u64, fallback: u64, blocks: Vec<RcgBlock>,
+struct Runner { machine: Machine, native_calls: u64, fallback: u64, blocks: Vec<RcgBlock>, trace: DispatchTrace,
     #[cfg(gba_ondevice)] _library: Option<libloading::Library> }
 
 impl Runner {
     fn new() -> Self { Self::new_program(PROGRAM.to_vec(), table().to_vec()) }
     fn new_program(program: Vec<u8>, blocks: Vec<RcgBlock>) -> Self {
-        Self { machine: Machine::new(program), native_calls:0, fallback:0, blocks,
+        Self { machine: Machine::new(program), native_calls:0, fallback:0, blocks, trace:DispatchTrace::new(),
             #[cfg(gba_ondevice)] _library:None }
     }
     fn frame(&mut self, pressed: u16, native: bool) -> bool {
@@ -65,11 +67,13 @@ impl Runner {
             if eligible {
                 if let Ok(i) = self.blocks.binary_search_by_key(&key, |b| b.key) {
                     let b = self.blocks[i];
+                    self.trace.push(key,true);
                     (b.func)(&RT_API, m as *mut Machine as *mut core::ffi::c_void);
                     self.native_calls += 1;
                     continue;
                 }
             }
+            self.trace.push(key,false);
             m.step();
             self.fallback += 1;
         }
@@ -83,8 +87,8 @@ static RESET_ERROR: Mutex<Option<String>> = Mutex::new(None);
 pub unsafe extern "C" fn thor_gba_diagnostic(out: *mut u8, cap: usize) -> usize {
     if out.is_null() || cap==0 { return 0; }
     let Ok(lock)=RUNNER.try_lock() else { return 0; };
-    let msg=if let Some(r)=lock.as_ref() {format!("Guest PC={:08x} CPSR={:08x} registers={:08x?} native_calls={} fallback={} unhandled_swis={}",
-        r.machine.cpu.regs[15],r.machine.cpu.cpsr,r.machine.cpu.regs,r.native_calls,r.fallback,r.machine.bus.unhandled_swis)}
+    let msg=if let Some(r)=lock.as_ref() {format!("Guest PC={:08x} CPSR={:08x} registers={:08x?} native_calls={} fallback={} unhandled_swis={} dispatch tail (N=native I=interpreter; A=ARM T=Thumb): {}",
+        r.machine.cpu.regs[15],r.machine.cpu.cpsr,r.machine.cpu.regs,r.native_calls,r.fallback,r.machine.bus.unhandled_swis,r.trace.render())}
     else {
         #[cfg(gba_ondevice)]
         { RESET_ERROR.try_lock().ok().and_then(|e|e.clone()).unwrap_or_else(||"No active runner".into()) }

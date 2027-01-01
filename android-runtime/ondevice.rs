@@ -132,7 +132,7 @@ fn load(program: Vec<u8>, libpath: &Path) -> Result<Runner,String> {
     if !blocks.windows(2).all(|w| w[0].key < w[1].key) || blocks.iter().any(|b| b.key>>24 != 8) {
         return Err("invalid dispatch table".into());
     }
-    Ok(Runner { machine: Machine::new(program), native_calls:0, fallback:0, blocks, _library:Some(lib) })
+    Ok(Runner { machine: Machine::new(program), native_calls:0, fallback:0, blocks, trace:DispatchTrace::new(), _library:Some(lib) })
 }
 fn check(program: &[u8], path: &Path) -> Result<(), String> {
     stage(c"load generated ELF for differential verification");

@@ -28,6 +28,12 @@ final class DiagnosticTest {
         require(s.contains("GbaActivity.java:19")&&!s.contains("secret")&&!s.contains("Work.java"),s);
         s=DiagnosticTrace.clean("TinyCC: /data/user/0/app/cache/chunk0001.c:37: error /private/file https://private.example/",200);
         require(s.contains("chunk0001.c:37")&&!s.contains("/private")&&!s.contains("private.example"),s);
+        FrameTiming timing=new FrameTiming();
+        timing.sample(-1,1000,2); timing.sample(1000000,2000000,0); timing.sample(3000000,-1,1);
+        String timingReport=timing.drain();
+        require(timingReport.contains("GPU duration mean us=2000, max us=3000, samples=2")
+            &&timingReport.contains("lost frame-metric callbacks=3"),timingReport);
+        require(timing.drain().contains("GPU duration unavailable"),"drain reset");
         File dir=Files.createTempDirectory("thor-diagnostics-test").toFile();
         try {
             DiagnosticStore.write(dir,"first","123456",false,16,4);

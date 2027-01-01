@@ -103,7 +103,7 @@ final class CrashDiagnostics {
         PowerManager pm=c.getSystemService(PowerManager.class);
         return "Process CPU (one core=100%): "+utilization+"\nPSS KiB: "+info.getTotalPss()+"\nJava heap used bytes: "+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())
             +"\nSystem available bytes: "+(am==null?"unavailable":sys.availMem)+"\nThermal status: "+(pm==null?"unavailable":pm.getCurrentThermalStatus())
-            +"\nGPU utilization: unavailable via portable Android API\n";
+            +"\nWhole-device GPU utilization: unavailable via portable Android API; window GPU durations are separate\n";
     }
     // Replaces one bounded checkpoint per process. The periodic path never queues multiple jobs.
     static void checkpoint(Context c,String component,String state,boolean immediate) {

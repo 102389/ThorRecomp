@@ -57,7 +57,7 @@ for obj in "$out"/lib/arm64-v8a/*.so; do
     printf '%s-%s\n' "$revision" "$build_state" > "$symbols/$id/revision.txt"
     "$ndk/llvm-strip" --strip-debug "$obj"
 done
-javac --release 11 -cp "$ANDROID_JAR" -d "$out/classes" app/GbaActivity.java app/HomebrewRequest.java app/ImportActivity.java app/CompileService.java app/CrashDiagnostics.java app/DiagnosticTrace.java app/DiagnosticStore.java app/DiagnosticsApplication.java
+javac --release 11 -cp "$ANDROID_JAR" -d "$out/classes" app/GbaActivity.java app/HomebrewRequest.java app/ImportActivity.java app/CompileService.java app/CrashDiagnostics.java app/DiagnosticTrace.java app/DiagnosticStore.java app/FrameTiming.java app/DiagnosticsApplication.java
 d8 --min-api 33 --lib "$ANDROID_JAR" --output "$out" "$out"/classes/org/thorrecomp/gba/*.class
 hash=$(cat "$out/assets/program.sha256")
 package=org.thorrecomp.gba.manager

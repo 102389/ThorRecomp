@@ -25,6 +25,9 @@ public final class GbaActivity extends Activity {
     private final AtomicInteger keys = new AtomicInteger();
     private volatile boolean running, sound;
     private Thread worker;
+    private final FrameTiming windowTiming=new FrameTiming();
+    private android.os.HandlerThread timingThread;
+    private Window.OnFrameMetricsAvailableListener timingListener;
     private TextView status;
     private Display panel;
     private final int[] pixels = new int[240 * 160];
@@ -125,9 +128,28 @@ public final class GbaActivity extends Activity {
         if(event.getAction()==KeyEvent.ACTION_UP) { keys.getAndUpdate(k->k&~mask); return true; }
         return super.dispatchKeyEvent(event);
     }
+    private void startWindowTiming() {
+        if(timingThread!=null)return;
+        timingThread=new android.os.HandlerThread("thor-window-metrics");
+        timingThread.start();
+        timingListener=(window,metrics,lost)->windowTiming.sample(
+            metrics.getMetric(FrameMetrics.GPU_DURATION),metrics.getMetric(FrameMetrics.TOTAL_DURATION),lost);
+        try {getWindow().addOnFrameMetricsAvailableListener(timingListener,new android.os.Handler(timingThread.getLooper()));}
+        catch(RuntimeException unavailable) {
+            timingThread.quitSafely();timingThread=null;timingListener=null;
+        }
+    }
+    private void stopWindowTiming() {
+        if(timingListener!=null) {
+            try {getWindow().removeOnFrameMetricsAvailableListener(timingListener);}catch(RuntimeException ignored){}
+            timingListener=null;
+        }
+        if(timingThread!=null){timingThread.quitSafely();timingThread=null;}
+    }
     @Override protected void onResume() {
         super.onResume();
         if(worker!=null) return;
+        startWindowTiming();
         running=true;
         worker=new Thread(this::runGuest,"gba-runtime"); worker.start();
     }
@@ -203,7 +225,7 @@ public final class GbaActivity extends Activity {
                     lastSample=now;
                     CrashDiagnostics.checkpoint(this,"runtime","frames="+frames+"; native frame mean us="+(frameNanos/Math.max(1,frameWindow)/1000)
                         +"; max us="+(worstFrame/1000)+"; queued samples="+pending+"; dropped audio frames="+(dropped/2)
-                        +"; sound="+sound+"; "+diagnostic(),false);
+                        +"; sound="+sound+"; "+windowTiming.drain()+"; "+diagnostic(),false);
                     frameWindow=0;frameNanos=0;worstFrame=0;
                 }
                 if((++frames%30)==1) showStatus("Guest frames: "+frames+" · native dispatches: "+calls()+" · dropped audio frames: "+(dropped/2));
@@ -231,6 +253,7 @@ public final class GbaActivity extends Activity {
     @Override protected void onPause() {
         running=false; keys.set(0);
         if(worker!=null) { worker.interrupt(); try { worker.join(); } catch(InterruptedException e){ Thread.currentThread().interrupt(); } worker=null; }
+        stopWindowTiming();
         super.onPause();
     }
 }
