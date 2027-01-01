@@ -115,7 +115,7 @@ public final class GbaActivity extends Activity {
             short[] queued=new short[16384];
             while(running) {
                 int n=frame(keys.get(),pixels,samples);
-                if(n<0) { showStatus("Runtime error "+n); break; }
+                if(n<0) { CrashDiagnostics.event(this,"runtime","Native frame error "+n); showStatus("Runtime error "+n); break; }
                 panel.publish(pixels);
                 if(sound && track==null) {
                     try {
@@ -145,6 +145,7 @@ public final class GbaActivity extends Activity {
                             int written=track.write(queued,head,request,AudioTrack.WRITE_NON_BLOCKING);
                             if(written<0 || written>request || (written&1)!=0) {
                                 track.release(); track=null; sound=false; pending=0; head=0;
+                                CrashDiagnostics.event(this,"audio","AudioTrack write error "+written);
                                 showStatus("Audio output failed: "+written); break;
                             }
                             if(written==0) break;
