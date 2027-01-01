@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "planning",
+  "status": "experimental",
   "backends": [
     {
       "id": "nes",
@@ -32,11 +32,11 @@
       "cpu": "ARM7TDMI / Thumb",
       "candidate_upstream": "https://github.com/JRickey/gba-recomp",
       "license_note": "MIT or Apache-2.0; audit dependencies",
-      "status": "planned",
+      "status": "experimental",
       "implemented": false,
-      "pinned_revision": null,
+      "pinned_revision": "de4edf59b872d887046d6a3b005e2df551b6d44c",
       "android_verified": false,
-      "notes": "Portable hardware runtime and ARM64 compilation."
+      "notes": "Host ARM decoder and two-instruction fixture only. Device and game support unverified."
     },
     {
       "id": "n64",
