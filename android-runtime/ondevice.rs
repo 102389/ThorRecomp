@@ -39,13 +39,13 @@ fn compile(program: &[u8], folder: &Path, libdir: &Path, include: &Path) -> Resu
         fs::write(&path, source).map_err(|e| e.to_string())?;
         files.push(path.to_string_lossy().into_owned());
         Ok(())
-    })?;
+    }).map_err(|e| format!("C emission: {e}"))?;
     if files.is_empty() { return Err("no emitted C".into()); }
     let output = folder.join("guest.so");
     let result = tcc::compile_to_dll(libdir, include, &files, &output);
     for f in files { let _ = fs::remove_file(f); }
-    result?;
-    verify_elf(&output)?;
+    result.map_err(|e| format!("TinyCC compile/link: {e}"))?;
+    verify_elf(&output).map_err(|e| format!("ELF verification: {e}"))?;
     fs::set_permissions(&output, fs::Permissions::from_mode(0o400)).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -143,9 +143,9 @@ unsafe fn path(p:*const c_char) -> Result<PathBuf,String> {
 pub unsafe extern "C" fn thor_gba_compile_local(dir:*const c_char, libdir:*const c_char, inc:*const c_char, err:*mut c_char, cap:usize) -> i32 {
     let result = (|| {
         let dir=unsafe { path(dir)? }; let libdir=unsafe { path(libdir)? }; let inc=unsafe { path(inc)? };
-        let program=read_program(&dir.join("program.bin"))?;
+        let program=read_program(&dir.join("program.bin")).map_err(|e| format!("Input validation: {e}"))?;
         compile(&program,&dir,&libdir,&inc)?;
-        check(&program,&dir.join("guest.so"))
+        check(&program,&dir.join("guest.so")).map_err(|e| format!("Runtime verification: {e}"))
     })();
     match result {
         Ok(()) => 0,
