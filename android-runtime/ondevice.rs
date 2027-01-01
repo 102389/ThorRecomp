@@ -9,6 +9,15 @@ mod tcc;
 use super::*;
 use std::{ffi::{c_char, CStr}, fs, path::{Path, PathBuf}, os::unix::fs::PermissionsExt};
 
+// Callback is active only on the synchronous compiler JNI thread.
+#[cfg(target_os="android")]
+unsafe extern "C" { fn thor_compiler_stage(stage: *const c_char); }
+fn stage(name: &CStr) {
+    #[cfg(target_os="android")]
+    unsafe { thor_compiler_stage(name.as_ptr()); }
+    #[cfg(not(target_os="android"))]
+    let _ = name;
+}
 const MAX_INPUT: usize = 64 * 1024;
 const MAX_C: usize = 8 * 1024 * 1024;
 const MAX_ELF: usize = 16 * 1024 * 1024;
@@ -25,11 +34,13 @@ fn read_program(path: &Path) -> Result<Vec<u8>, String> {
     Ok(p)
 }
 fn compile(program: &[u8], folder: &Path, libdir: &Path, include: &Path) -> Result<(), String> {
+    stage(c"analyze guest instructions");
     let view = analyze::View { rom: program, ewram: None, iwram: None, bios: None };
     let analysis = analyze::analyze(&view, &[]);
     if analysis.blocks.is_empty() || analysis.blocks.len() > MAX_BLOCKS {
         return Err("block limit exceeded or no eligible blocks".into());
     }
+    stage(c"emit generated C");
     let mut files = Vec::new();
     let mut size = 0usize;
     emit::emit_c_chunked(&analysis, &view, 256*1024, |source, _| {
@@ -42,9 +53,11 @@ fn compile(program: &[u8], folder: &Path, libdir: &Path, include: &Path) -> Resu
     }).map_err(|e| format!("C emission: {e}"))?;
     if files.is_empty() { return Err("no emitted C".into()); }
     let output = folder.join("guest.so");
+    stage(c"TinyCC compile and link");
     let result = tcc::compile_to_dll(libdir, include, &files, &output);
     for f in files { let _ = fs::remove_file(f); }
     result.map_err(|e| format!("TinyCC compile/link: {e}"))?;
+    stage(c"verify generated ELF");
     verify_elf(&output).map_err(|e| format!("ELF verification: {e}"))?;
     fs::set_permissions(&output, fs::Permissions::from_mode(0o400)).map_err(|e| e.to_string())?;
     Ok(())
@@ -122,15 +135,23 @@ fn load(program: Vec<u8>, libpath: &Path) -> Result<Runner,String> {
     Ok(Runner { machine: Machine::new(program), native_calls:0, fallback:0, blocks, _library:Some(lib) })
 }
 fn check(program: &[u8], path: &Path) -> Result<(), String> {
+    stage(c"load generated ELF for differential verification");
     let mut native=load(program.to_vec(), path)?;
     let mut reference=Runner::new_program(program.to_vec(), vec![]);
-    for key in [0,1,0] {
-        if !native.frame(key,true) || !reference.frame(key,false) ||
-            native.machine.bus.framebuffer != reference.machine.bus.framebuffer ||
-            native.machine.bus.audio_buf != reference.machine.bus.audio_buf ||
-            native.machine.bus.unhandled_swis != 0 {
-            return Err("native/reference differential check failed".into());
+    for (index,key) in [0,1,0].into_iter().enumerate() {
+        stage(c"compare generated runtime to reference");
+        if !native.frame(key,true) {
+            return Err(format!("native frame {index} exceeded step budget; PC={:08x}",native.machine.cpu.regs[15]));
         }
+        if !reference.frame(key,false) {
+            return Err(format!("reference frame {index} exceeded step budget; PC={:08x}",reference.machine.cpu.regs[15]));
+        }
+        let reason=if native.machine.bus.framebuffer != reference.machine.bus.framebuffer { "framebuffer mismatch" }
+        else if native.machine.bus.audio_buf != reference.machine.bus.audio_buf { "audio mismatch" }
+        else if native.machine.bus.unhandled_swis != 0 { "unhandled guest BIOS call" }
+        else { continue; };
+        return Err(format!("frame {index}: {reason}; native PC={:08x} reference PC={:08x} native dispatches={} fallback={}",
+            native.machine.cpu.regs[15],reference.machine.cpu.regs[15],native.native_calls,native.fallback));
     }
     if native.native_calls==0 { return Err("no native dispatch observed".into()); }
     Ok(())
@@ -142,6 +163,7 @@ unsafe fn path(p:*const c_char) -> Result<PathBuf,String> {
 #[no_mangle]
 pub unsafe extern "C" fn thor_gba_compile_local(dir:*const c_char, libdir:*const c_char, inc:*const c_char, err:*mut c_char, cap:usize) -> i32 {
     let result = (|| {
+        stage(c"native input validation");
         let dir=unsafe { path(dir)? }; let libdir=unsafe { path(libdir)? }; let inc=unsafe { path(inc)? };
         let program=read_program(&dir.join("program.bin")).map_err(|e| format!("Input validation: {e}"))?;
         compile(&program,&dir,&libdir,&inc)?;
@@ -162,7 +184,16 @@ pub unsafe extern "C" fn thor_gba_compile_local(dir:*const c_char, libdir:*const
 pub unsafe extern "C" fn thor_gba_reset_local(dir:*const c_char)->i32 {
     let r = (|| { let dir=unsafe {path(dir)?}; load(read_program(&dir.join("program.bin"))?,&dir.join("guest.so")) })();
     match (r,RUNNER.lock()) {
-        (Ok(r),Ok(mut l)) => { *l=Some(r); 0 },
+        (Ok(r),Ok(mut l)) => {
+            *l=Some(r);
+            if let Ok(mut err)=RESET_ERROR.lock() {*err=None;}
+            0
+        },
+        (Err(e),Ok(mut l)) => {
+            *l=None;
+            if let Ok(mut err)=RESET_ERROR.lock() {*err=Some(format!("Local runtime loader: {e}"));}
+            -1
+        },
         _ => -1
     }
 }

@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
 
 public final class ImportActivity extends Activity {
-    private static final int PICK = 41, EXPORT = 42, RECEIPT = 43;
+    private static final int PICK = 41, EXPORT = 42, RECEIPT = 43, DIAGNOSTICS = 44;
     private static final int BG=0xff0b111b, PANEL=0xff162131, WHITE=0xfff1f5f9, MUTED=0xffa5b4c5, BLUE=0xff7dd3fc;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private byte[] program;
@@ -78,6 +78,11 @@ public final class ImportActivity extends Activity {
                 runOnUiThread(()->{if(!closed)new android.app.AlertDialog.Builder(this)
                     .setTitle("Crash diagnostics").setMessage(report)
                     .setPositiveButton("Close",null)
+                    .setNegativeButton("Export text file",(d,w)->{
+                        Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("text/plain").putExtra(Intent.EXTRA_TITLE,"ThorRecomp-diagnostics.txt");
+                        startActivityForResult(save,DIAGNOSTICS);
+                    })
                     .setNeutralButton("Copy report",(d,w)->{
                         android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);
                         if(clipboard!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ThorRecomp diagnostics",report));
@@ -112,7 +117,7 @@ public final class ImportActivity extends Activity {
     }
     private void setBusy(boolean value) { busy=value; refresh(); }
     private void done(Runnable action) { runOnUiThread(()->{ if(!closed){setBusy(false); action.run(); refresh();} }); }
-    private void fail(Exception e) { done(()->status.setText("Error: "+(e.getMessage()==null?"operation could not be completed":e.getMessage()))); }
+    private void fail(Exception e) { CrashDiagnostics.event(this,"manager",CrashDiagnostics.stack(e)); done(()->status.setText("Error: "+(e.getMessage()==null?"operation could not be completed":e.getMessage()))); }
     private String displayName(Uri uri) {
         try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)) {
             if(c!=null && c.moveToFirst()) { String s=c.getString(0); if(s!=null) return s.replaceAll("[\\p{Cntrl}]","").substring(0,Math.min(s.replaceAll("[\\p{Cntrl}]","").length(),80)); }
@@ -141,7 +146,23 @@ public final class ImportActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent intent) {
         super.onActivityResult(request,result,intent);
-        if(result!=RESULT_OK || intent==null || intent.getData()==null || busy) return;
+        if(result!=RESULT_OK || intent==null || intent.getData()==null) return;
+        if(request==DIAGNOSTICS) {
+            Uri dest=intent.getData();
+            io.submit(()->{
+                try {
+                    CrashDiagnostics.collect(this);
+                    String report=CrashDiagnostics.recent(this,20*DiagnosticStore.REPORT_LIMIT+4096);
+                    try(OutputStream out=getContentResolver().openOutputStream(dest,"wt")) {
+                        if(out==null)throw new IOException("No output stream");
+                        out.write(report.getBytes(StandardCharsets.UTF_8));
+                    }
+                    runOnUiThread(()->{if(!closed)status.setText("Diagnostics exported. Review before sharing.");});
+                } catch(Exception e){runOnUiThread(()->{if(!closed)status.setText("Diagnostics export failed");});}
+            });
+            return;
+        }
+        if(busy)return;
         Uri uri=intent.getData();
         if(request==PICK && authorized) {
             setBusy(true);
@@ -227,7 +248,7 @@ public final class ImportActivity extends Activity {
             };
             startService(new Intent(this,CompileService.class).putExtra("job",job).putExtra("sha",sha).putExtra("result",receiver));
             h.postDelayed(()->{
-                if(!completed[0]&&!closed){completed[0]=true;status.setText("Compiler worker stopped or failed; no output approved.");setBusy(false);}
+                if(!completed[0]&&!closed){completed[0]=true;CrashDiagnostics.event(this,"manager","Compiler response timeout; job="+job); status.setText("Compiler worker stopped or failed; no output approved.");setBusy(false);}
             },CompileService.TIMEOUT_MS+3000);
         } catch(Exception e){fail(e);}
     }

@@ -21,14 +21,14 @@ python3 "$recipe/stage.py" build/gba-upstream/crates/recomp-core/src/tcc.rs "$lo
 common=(--disable-static --disable-rpath --config-predefs=no --config-backtrace=no --config-bcheck=no)
 (cd "$localdir/host" && ../tinycc/configure "${common[@]}" --cpu=x86_64 && make -j4 libtcc.so LIBS='-lm -ldl')
 (cd "$localdir/cross" && ../tinycc/configure "${common[@]}" --cpu=arm64 --targetos=Android --tcc-switches=-nostdlib --cc=gcc && make -j4 libtcc.so LIBS='-lm -ldl')
-(cd "$localdir/android" && ../tinycc/configure "${common[@]}" --cpu=arm64 --targetos=Android --tcc-switches=-nostdlib --cc="$ndk/aarch64-linux-android33-clang" --ar="$ndk/llvm-ar" --extra-cflags="-O2 -fPIC" --extra-ldflags="-Wl,-z,max-page-size=16384" && make -j4 libtcc.so LIBS='-lm -ldl')
+(cd "$localdir/android" && ../tinycc/configure "${common[@]}" --cpu=arm64 --targetos=Android --tcc-switches=-nostdlib --cc="$ndk/aarch64-linux-android33-clang" --ar="$ndk/llvm-ar" --extra-cflags="-O2 -g -fno-omit-frame-pointer -fPIC" --extra-ldflags="-Wl,-z,max-page-size=16384,--build-id=sha1" && make -j4 libtcc.so LIBS='-lm -ldl')
 compile_rust() {
     local out="$base/$1"; shift
     rustc "$@" --edition=2018 --crate-name cfg_if --crate-type=rlib -C opt-level=2 "$localdir/cfg-if/src/lib.rs" -o "$out/libcfg_if.rlib"
     rustc "$@" --edition=2015 --crate-name libloading --crate-type=rlib -C opt-level=2 -L dependency="$out" --extern cfg_if="$out/libcfg_if.rlib" "$localdir/libloading/src/lib.rs" -o "$out/liblibloading.rlib"
 }
 compile_rust host
-compile_rust android --target aarch64-linux-android -C panic=abort
+compile_rust android --target aarch64-linux-android -C panic=abort -C debuginfo=2 -C force-frame-pointers=yes
 "$ndk/clang" --target=arm-none-eabi -mcpu=arm7tdmi -c tests/gba/thumb.s -o "$base/thumb.o"
 "$ndk/ld.lld" -Ttext=0x08000000 --entry=_start "$base/thumb.o" -o "$base/thumb.elf"
 "$ndk/llvm-objcopy" -O binary --only-section=.text "$base/thumb.elf" "$base/thumb.bin"
@@ -39,7 +39,7 @@ build_native() {
 }
 build_native host --test
 THOR_TCC_HOST="$localdir/host" THOR_TCC_INCLUDE="$localdir/include" timeout 40s "$base/host/ondevice-host" --nocapture --test-threads=1
-build_native android --target aarch64-linux-android --crate-type=staticlib -C panic=abort
+build_native android --target aarch64-linux-android --crate-type=staticlib -C panic=abort -C debuginfo=2 -C force-frame-pointers=yes
 # Compile the original fixture with the host-build of the exact Android TCC target.
 python3 "$recipe/cross-smoke.py" "$localdir/cross/libtcc.so" "$localdir/include" "$base/generated/chunk0000.c" "$localdir/cross/guest.so"
 "$ndk/llvm-readelf" -h -l -d "$localdir/cross/guest.so"

@@ -40,12 +40,12 @@ rm -f "$base/generated/"*.c "$base/host/"chunk*.o "$base/android/"chunk*.o
 (ulimit -v 1048576; timeout 30s "$base/host/generate" "$base/generated" "$base/program.bin")
 for src in "$base"/generated/*.c; do
   gcc -std=c11 -O2 -fPIC -c "$src" -o "$base/host/$(basename "$src" .c).o"
-  "$ndk/aarch64-linux-android33-clang" -std=c11 -O2 -fPIC -c "$src" -o "$base/android/$(basename "$src" .c).o"
+  "$ndk/aarch64-linux-android33-clang" -std=c11 -O2 -g -fno-omit-frame-pointer -fPIC -c "$src" -o "$base/android/$(basename "$src" .c).o"
 done
 rm -f "$base/host/libguest.a" "$base/android/libguest.a"
 ar rcs "$base/host/libguest.a" "$base/host/"chunk*.o
 "$ndk/llvm-ar" rcs "$base/android/libguest.a" "$base/android/"chunk*.o
 rustc "${flags[@]}" --edition=2021 --test -C opt-level=2 -L dependency="$base/host" --extern "gba_core=$base/host/libgba_core.rlib" -L native="$base/host" -l static=guest android-runtime/gba.rs -o "$base/host/runtime-tests"
 timeout 30s "$base/host/runtime-tests" --nocapture --test-threads=1
-compile_libs "$base/android" --target aarch64-linux-android -C panic=abort
-rustc --target aarch64-linux-android --edition=2021 --crate-type=staticlib -C opt-level=2 -C panic=abort -L dependency="$base/android" --extern "gba_core=$base/android/libgba_core.rlib" -L native="$base/android" -l static=guest android-runtime/gba.rs -o "$base/android/libthor_gba.a"
+compile_libs "$base/android" --target aarch64-linux-android -C panic=abort -C debuginfo=2 -C force-frame-pointers=yes
+rustc --target aarch64-linux-android --edition=2021 --crate-type=staticlib -C opt-level=2 -C panic=abort -C debuginfo=2 -C force-frame-pointers=yes -L dependency="$base/android" --extern "gba_core=$base/android/libgba_core.rlib" -L native="$base/android" -l static=guest android-runtime/gba.rs -o "$base/android/libthor_gba.a"
