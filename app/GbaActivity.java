@@ -17,6 +17,7 @@ public final class GbaActivity extends Activity {
     private String localJob,localSha;
     private static native void stop();
     private static native long calls();
+    private static native String diagnostic();
     private static native int readBackup(byte[] data);
     private static native int writeBackup(byte[] data);
     private AtomicFile backup;
@@ -102,7 +103,7 @@ public final class GbaActivity extends Activity {
                 try { initialized=resetLocal(CompileService.verifiedJob(this,localJob,localSha).getAbsolutePath()); }
                 catch(Exception error){showStatus("Local build rejected: "+error.getMessage());return;}
             } else initialized=reset();
-            if(initialized!=0) { showStatus("Runtime initialization failed"); return; }
+            if(initialized!=0) { CrashDiagnostics.event(this,"runtime","Initialization failed: "+initialized); showStatus("Runtime initialization failed"); return; }
             if(backup!=null && backup.getBaseFile().exists()) {
                 try (FileInputStream in=backup.openRead()) {
                     byte[] data=in.readNBytes(131073);
@@ -115,7 +116,7 @@ public final class GbaActivity extends Activity {
             short[] queued=new short[16384];
             while(running) {
                 int n=frame(keys.get(),pixels,samples);
-                if(n<0) { CrashDiagnostics.event(this,"runtime","Native frame error "+n); showStatus("Runtime error "+n); break; }
+                if(n<0) { CrashDiagnostics.event(this,"runtime","Native frame error "+n+"; "+diagnostic()); showStatus("Runtime error "+n); break; }
                 panel.publish(pixels);
                 if(sound && track==null) {
                     try {
