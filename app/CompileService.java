@@ -22,6 +22,7 @@ public final class CompileService extends Service {
         if(busy) { send(receiver,false,"Compiler already busy."); return START_NOT_STICKY; }
         busy=true;
         Runnable timeout=()->{
+            CrashDiagnostics.event(this,"compiler","Timeout");
             send(receiver,false,"Compiler timed out; no output approved.");
             android.os.Process.killProcess(android.os.Process.myPid());
         };
@@ -51,6 +52,7 @@ public final class CompileService extends Service {
                     Files.write(new File(dir,"verified.txt").toPath(),(sha+"\n"+elf+"\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
                 }
             } catch(Exception e){failure=e.getMessage()==null?"Compiler failed":e.getMessage();}
+            if(failure!=null)CrashDiagnostics.event(this,"compiler","Compilation failed (see on-screen compiler message)");
             final String result=failure;
             handler.post(()->{
                 handler.removeCallbacks(timeout);
