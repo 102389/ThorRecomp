@@ -1,9 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.thorrecomp.gba" android:versionCode="1" android:versionName="0.2-dev">
+    package="org.thorrecomp.gba.manager" android:versionCode="2" android:versionName="0.3-dev">
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-    <application android:allowBackup="false" android:label="ThorRecomp GBA Dev"
+    <queries>
+        <intent><action android:name="org.thorrecomp.gba.PLAY_PREPARED"/></intent>
+    </queries>
+    <application android:allowBackup="false" android:label="ThorRecomp GBA Manager"
         android:theme="@android:style/Theme.Material.NoActionBar">
-        <activity android:name=".GbaActivity" android:exported="true">
+        <activity android:name="org.thorrecomp.gba.GbaActivity" android:exported="false"/>
+        <activity android:name="org.thorrecomp.gba.ImportActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

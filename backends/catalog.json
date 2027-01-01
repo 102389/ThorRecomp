@@ -36,7 +36,7 @@
       "implemented": false,
       "pinned_revision": "de4edf59b872d887046d6a3b005e2df551b6d44c",
       "android_verified": false,
-      "notes": "Pinned upstream analyzer, C11 emitter and machine linked through registry/Android ARM64 pilot; original ARM and Thumb fixtures passed host checks. Full compatibility and device verification pending."
+      "notes": "Pinned upstream analyzer, C11 emitter and machine; experimental Android importer, verified desktop-assisted build requests and per-program signed APK receipts. Original ARM/Thumb host tests passed; device verification, on-device compilation and full compatibility pending."
     },
     {
       "id": "n64",
