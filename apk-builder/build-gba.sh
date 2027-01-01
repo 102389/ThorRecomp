@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 : "${ANDROID_JAR:?Set API 35 android.jar}"
 : "${ANDROID_NDK_HOME:?Set NDK r27d}"
 ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+bash tests/diagnostics/run.sh
 if [[ "${GBA_ONDEVICE:-no}" == yes ]]; then
     bash backends/gba/ondevice/build.sh
 else
@@ -38,10 +39,25 @@ if [[ "${GBA_ONDEVICE:-no}" == yes ]]; then
     cp "$localdir/libloading/LICENSE" "$out/assets/notices/libloading/"
     cp "$localdir/cfg-if/LICENSE-"* "$out/assets/notices/cfg-if/"
 fi
-"$ndk/aarch64-linux-android33-clang" "${jni_flags[@]}" -shared -O2 -fPIC -Wl,--no-undefined,-z,noexecstack,-z,max-page-size=16384 \
+"$ndk/aarch64-linux-android33-clang" "${jni_flags[@]}" -shared -O2 -g -fno-omit-frame-pointer -fPIC -Wl,--build-id=sha1,--no-undefined,-z,noexecstack,-z,max-page-size=16384 \
     -Wl,-soname,libthor_gba.so android-runtime/gba_jni.c "$native" \
     -ldl -llog -lm -o "$out/lib/arm64-v8a/libthor_gba.so"
-javac --release 11 -cp "$ANDROID_JAR" -d "$out/classes" app/GbaActivity.java app/HomebrewRequest.java app/ImportActivity.java app/CompileService.java
+# Retain exact unstripped objects by ELF build ID outside the APK.
+revision=$(git rev-parse HEAD 2>/dev/null || printf unknown)
+build_state=clean
+if [[ "$revision" == unknown ]] || ! git diff --quiet HEAD || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then build_state=dirty; fi
+printf '%s-%s\n' "$revision" "$build_state" > "$out/assets/diagnostic-build.txt"
+symbols="$PWD/build/diagnostics-symbols"
+mkdir -p "$symbols"
+for obj in "$out"/lib/arm64-v8a/*.so; do
+    id=$("$ndk/llvm-readelf" -n "$obj" | awk '/Build ID:/ && !seen {print $NF; seen=1}')
+    [[ "$id" =~ ^[0-9a-f]+$ ]] || { echo "Missing ELF build ID: $obj" >&2; exit 1; }
+    mkdir -p "$symbols/$id"
+    cp "$obj" "$symbols/$id/$(basename "$obj")"
+    printf '%s-%s\n' "$revision" "$build_state" > "$symbols/$id/revision.txt"
+    "$ndk/llvm-strip" --strip-debug "$obj"
+done
+javac --release 11 -cp "$ANDROID_JAR" -d "$out/classes" app/GbaActivity.java app/HomebrewRequest.java app/ImportActivity.java app/CompileService.java app/CrashDiagnostics.java app/DiagnosticTrace.java app/DiagnosticStore.java app/FrameTiming.java app/DiagnosticsApplication.java
 d8 --min-api 33 --lib "$ANDROID_JAR" --output "$out" "$out"/classes/org/thorrecomp/gba/*.class
 hash=$(cat "$out/assets/program.sha256")
 package=org.thorrecomp.gba.manager

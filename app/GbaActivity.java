@@ -17,6 +17,7 @@ public final class GbaActivity extends Activity {
     private String localJob,localSha;
     private static native void stop();
     private static native long calls();
+    private static native String diagnostic();
     private static native int readBackup(byte[] data);
     private static native int writeBackup(byte[] data);
     private AtomicFile backup;
@@ -24,6 +25,9 @@ public final class GbaActivity extends Activity {
     private final AtomicInteger keys = new AtomicInteger();
     private volatile boolean running, sound;
     private Thread worker;
+    private final FrameTiming windowTiming=new FrameTiming();
+    private android.os.HandlerThread timingThread;
+    private Window.OnFrameMetricsAvailableListener timingListener;
     private TextView status;
     private Display panel;
     private final int[] pixels = new int[240 * 160];
@@ -69,7 +73,43 @@ public final class GbaActivity extends Activity {
             return true;
         }); col.addView(a);
         Switch audio = new Switch(this); audio.setText("Audio output (default diagnostic is silent)"); audio.setTextColor(0xffe2e8f0); audio.setOnCheckedChangeListener((v,checked)->sound=checked); col.addView(audio);
+        if(!getPackageName().equals("org.thorrecomp.gba.manager")) {
+        Button logs=new Button(this); logs.setText("Crash diagnostics");
+        logs.setOnClickListener(v->new Thread(()->{
+            try {
+                CrashDiagnostics.collect(this);
+                String report=CrashDiagnostics.recent(this);
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())new android.app.AlertDialog.Builder(this)
+                    .setTitle("Crash diagnostics").setMessage(report).setPositiveButton("Close",null)
+                    .setNegativeButton("Export text file",(d,w)->{
+                        android.content.Intent save=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                            .setType("text/plain").putExtra(android.content.Intent.EXTRA_TITLE,"ThorRecomp-diagnostics.txt");
+                        startActivityForResult(save,44);
+                    })
+                    .setNeutralButton("Copy report",(d,w)->{
+                        android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);
+                        if(clipboard!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ThorRecomp diagnostics",report));
+                    }).show();});
+            } catch(Exception e){showStatus("Diagnostics unavailable");}
+        },"diagnostics-reader").start());col.addView(logs);
+        }
         setContentView(col);
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent intent) {
+        super.onActivityResult(request,result,intent);
+        if(request!=44||result!=RESULT_OK||intent==null||intent.getData()==null)return;
+        android.net.Uri dest=intent.getData();
+        new Thread(()->{
+            try {
+                CrashDiagnostics.collect(this);
+                String report=CrashDiagnostics.recent(this,20*DiagnosticStore.REPORT_LIMIT+4096);
+                try(OutputStream out=getContentResolver().openOutputStream(dest,"wt")) {
+                    if(out==null)throw new IOException("No output stream");
+                    out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                showStatus("Diagnostics exported. Review before sharing.");
+            } catch(Exception e){showStatus("Diagnostics export failed");}
+        },"diagnostics-export").start();
     }
     private static int keyMask(int code) {
         switch(code) {
@@ -88,34 +128,60 @@ public final class GbaActivity extends Activity {
         if(event.getAction()==KeyEvent.ACTION_UP) { keys.getAndUpdate(k->k&~mask); return true; }
         return super.dispatchKeyEvent(event);
     }
+    private void startWindowTiming() {
+        if(timingThread!=null)return;
+        timingThread=new android.os.HandlerThread("thor-window-metrics");
+        timingThread.start();
+        timingListener=(window,metrics,lost)->windowTiming.sample(
+            metrics.getMetric(FrameMetrics.GPU_DURATION),metrics.getMetric(FrameMetrics.TOTAL_DURATION),lost);
+        try {getWindow().addOnFrameMetricsAvailableListener(timingListener,new android.os.Handler(timingThread.getLooper()));}
+        catch(RuntimeException unavailable) {
+            timingThread.quitSafely();timingThread=null;timingListener=null;
+        }
+    }
+    private void stopWindowTiming() {
+        if(timingListener!=null) {
+            try {getWindow().removeOnFrameMetricsAvailableListener(timingListener);}catch(RuntimeException ignored){}
+            timingListener=null;
+        }
+        if(timingThread!=null){timingThread.quitSafely();timingThread=null;}
+    }
     @Override protected void onResume() {
         super.onResume();
         if(worker!=null) return;
+        startWindowTiming();
         running=true;
         worker=new Thread(this::runGuest,"gba-runtime"); worker.start();
     }
     private void runGuest() {
         AudioTrack track=null; long frames=0;
+        long lastSample=0;
+        long frameWindow=0, frameNanos=0, worstFrame=0;
+        CrashDiagnostics.checkpoint(this,"runtime","Starting "+(localJob==null?"bundled diagnostic":"local job "+localJob+"; input sha256="+localSha),true);
         try {
             int initialized;
             if(localJob!=null) {
                 try { initialized=resetLocal(CompileService.verifiedJob(this,localJob,localSha).getAbsolutePath()); }
-                catch(Exception error){showStatus("Local build rejected: "+error.getMessage());return;}
+                catch(Exception error){CrashDiagnostics.event(this,"runtime-init",CrashDiagnostics.stack(error));showStatus("Local build rejected: "+error.getMessage());return;}
             } else initialized=reset();
-            if(initialized!=0) { showStatus("Runtime initialization failed"); return; }
+            if(initialized!=0) { CrashDiagnostics.event(this,"runtime","Initialization failed: "+initialized+"; "+diagnostic()); showStatus("Runtime initialization failed"); return; }
             if(backup!=null && backup.getBaseFile().exists()) {
                 try (FileInputStream in=backup.openRead()) {
                     byte[] data=in.readNBytes(131073);
-                    if(data.length<=131072 && writeBackup(data)!=0) showStatus("Backup rejected: size mismatch");
-                } catch(IOException error) { showStatus("Backup read failed"); }
+                    if(data.length<=131072 && writeBackup(data)!=0) {CrashDiagnostics.event(this,"backup","Backup rejected: size mismatch");showStatus("Backup rejected: size mismatch");}
+                } catch(IOException error) { CrashDiagnostics.event(this,"backup-read",CrashDiagnostics.stack(error)); showStatus("Backup read failed"); }
             }
+            CrashDiagnostics.checkpoint(this,"runtime","Initialized; "+diagnostic(),true);
             long deadline=System.nanoTime();
             int pending=0, head=0;
             long dropped=0;
             short[] queued=new short[16384];
             while(running) {
+                long frameStart=System.nanoTime();
                 int n=frame(keys.get(),pixels,samples);
-                if(n<0) { showStatus("Runtime error "+n); break; }
+                long nativeNanos=System.nanoTime()-frameStart;
+                frameWindow++; frameNanos+=nativeNanos; worstFrame=Math.max(worstFrame,nativeNanos);
+                if(n<0) { CrashDiagnostics.event(this,"runtime","Native frame error "+n+"; frame="+frames+"; "+diagnostic()); showStatus("Runtime error "+n); break; }
                 panel.publish(pixels);
                 if(sound && track==null) {
                     try {
@@ -125,12 +191,12 @@ public final class GbaActivity extends Activity {
                                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(65536).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                                 .setBufferSizeInBytes(Math.max(minimum,16384)).setTransferMode(AudioTrack.MODE_STREAM).build();
                             track.play();
-                        } else sound=false;
-                    } catch(RuntimeException error) { if(track!=null) { track.release(); track=null; } sound=false; }
+                        } else {sound=false;CrashDiagnostics.event(this,"audio","Buffer size rejected: "+minimum);}
+                    } catch(RuntimeException error) { CrashDiagnostics.event(this,"audio-init",CrashDiagnostics.stack(error)); if(track!=null) { track.release(); track=null; } sound=false; }
                 }
                 if(track!=null) {
                     if(sound) {
-                        if ((n & 1)!=0 || n>samples.length) { showStatus("Invalid stereo audio batch"); break; }
+                        if ((n & 1)!=0 || n>samples.length) { CrashDiagnostics.event(this,"audio","Invalid stereo sample count "+n); showStatus("Invalid stereo audio batch"); break; }
                         int overflow=Math.max(0,pending+n-queued.length);
                         if(overflow>0) {
                             head=(head+overflow)%queued.length; pending-=overflow; dropped+=overflow;
@@ -145,6 +211,7 @@ public final class GbaActivity extends Activity {
                             int written=track.write(queued,head,request,AudioTrack.WRITE_NON_BLOCKING);
                             if(written<0 || written>request || (written&1)!=0) {
                                 track.release(); track=null; sound=false; pending=0; head=0;
+                                CrashDiagnostics.event(this,"audio","AudioTrack write error "+written);
                                 showStatus("Audio output failed: "+written); break;
                             }
                             if(written==0) break;
@@ -152,6 +219,14 @@ public final class GbaActivity extends Activity {
                             if(written<request) break;
                         }
                     } else { track.release(); track=null; pending=0; head=0; }
+                }
+                long now=android.os.SystemClock.elapsedRealtime();
+                if(now-lastSample>=5000) {
+                    lastSample=now;
+                    CrashDiagnostics.checkpoint(this,"runtime","frames="+frames+"; native frame mean us="+(frameNanos/Math.max(1,frameWindow)/1000)
+                        +"; max us="+(worstFrame/1000)+"; queued samples="+pending+"; dropped audio frames="+(dropped/2)
+                        +"; sound="+sound+"; "+windowTiming.drain()+"; "+diagnostic(),false);
+                    frameWindow=0;frameNanos=0;worstFrame=0;
                 }
                 if((++frames%30)==1) showStatus("Guest frames: "+frames+" · native dispatches: "+calls()+" · dropped audio frames: "+(dropped/2));
                 deadline += 16742706L; // GBA: 280896 cycles / 16,777,216 Hz
@@ -167,16 +242,18 @@ public final class GbaActivity extends Activity {
                 if(size>0) {
                     FileOutputStream out=null;
                     try { out=backup.startWrite(); out.write(data,0,size); backup.finishWrite(out); }
-                    catch(IOException error) { if(out!=null) backup.failWrite(out); showStatus("Backup write failed"); }
+                    catch(IOException error) { if(out!=null) backup.failWrite(out); CrashDiagnostics.event(this,"backup-write",CrashDiagnostics.stack(error)); showStatus("Backup write failed"); }
                 }
             }
             stop();
+            CrashDiagnostics.checkpoint(this,"runtime","Runtime worker stopped after "+frames+" frames",true);
         }
     }
     private void showStatus(String s) { runOnUiThread(()->status.setText(s)); }
     @Override protected void onPause() {
         running=false; keys.set(0);
         if(worker!=null) { worker.interrupt(); try { worker.join(); } catch(InterruptedException e){ Thread.currentThread().interrupt(); } worker=null; }
+        stopWindowTiming();
         super.onPause();
     }
 }

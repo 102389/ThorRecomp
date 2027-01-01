@@ -1,0 +1,28 @@
+name: Diagnostics host tests
+on:
+  push:
+    branches: [feature/crash-diagnostics]
+  pull_request:
+    paths:
+      - 'app/Diagnostic*.java'
+      - 'app/CrashDiagnostics.java'
+      - 'tests/diagnostics/**'
+      - 'apk-builder/symbolize-diagnostics.py'
+      - '.github/workflows/diagnostics-host.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Java host tests
+        run: bash tests/diagnostics/run.sh
+      - name: Run symbolizer tests
+        run: python3 tests/diagnostics/test_symbolizer.py
+      - name: Check build scripts
+        run: |
+          bash -n apk-builder/build-gba.sh
+          bash -n backends/gba/runtime/build.sh
+          bash -n backends/gba/ondevice/build.sh

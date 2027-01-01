@@ -1,6 +1,33 @@
 // Runtime for the original palette fixture. Linked to upstream GBA machine and AOT C.
 use gba_core::{Machine, capi::{RcgBlock, RT_API}, cpu::FLAG_I};
 use std::sync::Mutex;
+mod dispatch_trace;
+use dispatch_trace::DispatchTrace;
+#[cfg(target_os="android")]
+unsafe extern "C" { fn android_set_abort_message(msg: *const std::ffi::c_char); }
+#[no_mangle]
+pub extern "C" fn thor_install_panic_hook() {
+    #[cfg(target_os="android")]
+    {
+        static ONCE: std::sync::Once=std::sync::Once::new();
+        ONCE.call_once(|| {
+            let previous=std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                // Never include panic payload, paths, memory or program data.
+                if let Some(loc)=info.location() {
+                    let file=loc.file().rsplit('/').next().unwrap_or("unknown");
+                    if file.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)) {
+                        if let Ok(msg)=std::ffi::CString::new(format!("ThorRecomp Rust panic at {}:{}:{}",file,loc.line(),loc.column())) {
+                            unsafe { android_set_abort_message(msg.as_ptr()); }
+                        }
+                    }
+                }
+                // Preserve default handling. Android tombstone capture is best effort.
+                previous(info);
+            }));
+        });
+    }
+}
 const PROGRAM: &[u8] = include_bytes!("../build/gba-runtime/program.bin");
 pub const PIXELS: usize = 240 * 160;
 pub const AUDIO_CAP: usize = 8192;
@@ -18,13 +45,13 @@ mod ondevice;
 use ondevice::analyze;
 #[cfg(gba_ondevice)]
 fn fnv64(bytes: &[u8]) -> u64 { bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3)) }
-struct Runner { machine: Machine, native_calls: u64, fallback: u64, blocks: Vec<RcgBlock>,
+struct Runner { machine: Machine, native_calls: u64, fallback: u64, blocks: Vec<RcgBlock>, trace: DispatchTrace,
     #[cfg(gba_ondevice)] _library: Option<libloading::Library> }
 
 impl Runner {
     fn new() -> Self { Self::new_program(PROGRAM.to_vec(), table().to_vec()) }
     fn new_program(program: Vec<u8>, blocks: Vec<RcgBlock>) -> Self {
-        Self { machine: Machine::new(program), native_calls:0, fallback:0, blocks,
+        Self { machine: Machine::new(program), native_calls:0, fallback:0, blocks, trace:DispatchTrace::new(),
             #[cfg(gba_ondevice)] _library:None }
     }
     fn frame(&mut self, pressed: u16, native: bool) -> bool {
@@ -40,11 +67,13 @@ impl Runner {
             if eligible {
                 if let Ok(i) = self.blocks.binary_search_by_key(&key, |b| b.key) {
                     let b = self.blocks[i];
+                    self.trace.push(key,true);
                     (b.func)(&RT_API, m as *mut Machine as *mut core::ffi::c_void);
                     self.native_calls += 1;
                     continue;
                 }
             }
+            self.trace.push(key,false);
             m.step();
             self.fallback += 1;
         }
@@ -52,6 +81,24 @@ impl Runner {
     }
 }
 static RUNNER: Mutex<Option<Runner>> = Mutex::new(None);
+#[cfg(gba_ondevice)]
+static RESET_ERROR: Mutex<Option<String>> = Mutex::new(None);
+#[no_mangle]
+pub unsafe extern "C" fn thor_gba_diagnostic(out: *mut u8, cap: usize) -> usize {
+    if out.is_null() || cap==0 { return 0; }
+    let Ok(lock)=RUNNER.try_lock() else { return 0; };
+    let msg=if let Some(r)=lock.as_ref() {format!("Guest PC={:08x} CPSR={:08x} registers={:08x?} native_calls={} fallback={} unhandled_swis={} dispatch tail (N=native I=interpreter; A=ARM T=Thumb): {}",
+        r.machine.cpu.regs[15],r.machine.cpu.cpsr,r.machine.cpu.regs,r.native_calls,r.fallback,r.machine.bus.unhandled_swis,r.trace.render())}
+    else {
+        #[cfg(gba_ondevice)]
+        { RESET_ERROR.try_lock().ok().and_then(|e|e.clone()).unwrap_or_else(||"No active runner".into()) }
+        #[cfg(not(gba_ondevice))]
+        { "No active runner".into() }
+    };
+    let n=msg.len().min(cap-1);
+    unsafe { std::ptr::copy_nonoverlapping(msg.as_ptr(),out,n); *out.add(n)=0; }
+    n
+}
 #[no_mangle]
 pub extern "C" fn thor_gba_reset() -> i32 {
     match RUNNER.lock() {
@@ -159,6 +206,11 @@ mod tests {
         let mut pixels = vec![0u32; PIXELS]; let mut audio = vec![0i16; AUDIO_CAP];
         assert!(unsafe { thor_gba_frame(0, pixels.as_mut_ptr(), audio.as_mut_ptr()) } > 0);
         assert!(thor_gba_native_calls() > 0);
+        let mut diag=[0u8;1024];
+        let n=unsafe { thor_gba_diagnostic(diag.as_mut_ptr(),diag.len()) };
+        let text=std::str::from_utf8(&diag[..n]).unwrap();
+        assert!(text.contains("Guest PC=") && text.contains("unhandled_swis="));
+        assert_eq!(diag[n],0);
         thor_gba_stop();
         assert_eq!(unsafe { thor_gba_frame(0, pixels.as_mut_ptr(), audio.as_mut_ptr()) }, -2);
     }
