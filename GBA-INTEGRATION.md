@@ -1,5 +1,7 @@
 # GBA AOT runtime pilot — 2026-12-31
 
+Historical development-only pilot. The later public tester preview license and scope are documented in [ALPHA-RELEASE.md](ALPHA-RELEASE.md).
+
 ## What is wired
 
 ThorRecomp registry → pinned JRickey ARM/Thumb analyzer → upstream C11 emitter → host GCC and Android NDK Clang → native dispatch table linked with the upstream Rust GBA Machine (CPU, bus, PPU, APU, timers, DMA, backup and BIOS HLE) → JNI → temporary Android display/input/audio host. Interpreter fallback uses Machine::step when no AOT block or interrupt delivery is required. Native dispatch counters are block entries, **not** native instruction percentages (the emitter itself can call its slow instruction shell). One title per local APK. This is actual end-to-end AOT, not a constant-return instruction smoke test.
