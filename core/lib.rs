@@ -42,6 +42,7 @@ pub struct Plan {
 }
 pub struct Artifact {
     pub rust: String,
+    pub c11: Vec<String>,
     pub diagnostic: &'static str,
 }
 pub trait Backend {
@@ -86,7 +87,9 @@ impl Registry {
         j.check()?;
         let a = b.generate(j, &p)?;
         j.check()?;
-        if a.rust.len() > 65536 {
+        if a.rust.is_empty() == a.c11.is_empty() { return Err(Error::Validation); }
+        let size = a.c11.iter().try_fold(a.rust.len(), |n, unit| n.checked_add(unit.len())).ok_or(Error::Size)?;
+        if size > 8 * 1024 * 1024 {
             return Err(Error::Size);
         }
         b.verify(j, &a)?;

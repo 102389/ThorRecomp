@@ -2,7 +2,7 @@
 
 A modular console recompilation research framework designed for the AYN Thor. The goal is to coordinate independently maintained, license-compliant recompilation backends, optimize them for Snapdragon/Adreno hardware, and eventually generate native Android ARM64 applications for supported, authorized software.
 
-> Experimental host adapter and Android ARM64 instruction smoke test. No gameplay support or device verification.
+> Experimental GBA AOT runtime pilot with upstream hardware runtime and original homebrew tests. No broad gameplay support or physical device verification.
 
 ## Scope
 - Android 13 (API 33), arm64-v8a.
@@ -17,7 +17,7 @@ A modular console recompilation research framework designed for the AYN Thor. Th
 | --- | --- | --- |
 | NES | [Research candidate](https://github.com/RetroPortingToolKit/nesrecomp) | Planned / untested |
 | SNES | [Research candidate](https://github.com/RetroPortingToolKit/snesrecomp) | Planned / untested |
-| Game Boy Advance | [Research candidate](https://github.com/JRickey/gba-recomp) | Experimental decoder |
+| Game Boy Advance | [Research candidate](https://github.com/JRickey/gba-recomp) | Experimental AOT runtime |
 | Nintendo 64 | [Research candidate](https://github.com/N64Recomp/N64Recomp) | Planned / untested |
 | Nintendo DS | [Research candidate](https://github.com/RetroPortingToolKit/ndsrecomp) | Planned / untested |
 | Nintendo 3DS | [Research candidate](https://github.com/fearkov/3dsrecomp) | Planned / untested |
@@ -42,7 +42,7 @@ Backend availability depends on upstream terms, runtime completeness, authorized
 - [Backend catalog](backends/catalog.json)
 
 ## Building
-See [the development build](DEVELOPMENT.md). Use original homebrew and authorized test inputs; do not commit proprietary code, game assets, firmware, credentials, keys or generated game binaries.
+See [GBA runtime development](GBA-INTEGRATION.md) and [the original development smoke build](DEVELOPMENT.md). Use original homebrew and authorized test inputs; do not commit proprietary code, game assets, firmware, credentials, keys or generated game binaries.
 
 ThorRecomp is independent of AYN and the upstream projects; no endorsement is implied.
 
