@@ -13,6 +13,7 @@ out=$(mktemp -d "$PWD/build/gba-apk.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 mkdir -p "$out"/{classes,lib/arm64-v8a,assets/notices/gba,assets/notices/libc}
 cp build/gba-upstream/LICENSE-{MIT,APACHE} "$out/assets/notices/gba/"
+if [[ -f LICENSE ]]; then cp LICENSE "$out/assets/notices/ThorRecomp-LICENSE"; fi
 cp build/gba-runtime/libc/LICENSE-{MIT,APACHE} "$out/assets/notices/libc/"
 rustdocs="$(rustc --print sysroot)/share/doc/rust"
 mkdir -p "$out/assets/notices/rust"
@@ -31,6 +32,7 @@ if [[ "${GBA_ONDEVICE:-no}" == yes ]]; then
     cp "$localdir/include/"*.h "$out/assets/compiler/"
     cp build/gba-runtime/palette.bin "$out/assets/compiler/"
     cp "$localdir/tinycc/COPYING" "$out/assets/notices/tinycc/"
+    cp backends/gba/ondevice/TINYCC-CHANGES.md "$out/assets/notices/tinycc/"
     cp build/gba-tcc-deps/tinycc.tar.gz "$out/assets/notices/tinycc/"
     cp backends/gba/ondevice/{nonexec-stack.patch,rebuild-tinycc.sh,deps.sha256} "$out/assets/notices/tinycc/"
     cp "$localdir/libloading/LICENSE" "$out/assets/notices/libloading/"
