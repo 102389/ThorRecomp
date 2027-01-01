@@ -4,7 +4,7 @@
          if (has_tls)
              ++phnum;
      }
-+    /* ThorRecomp: generated code never executes stack trampolines. */
++    /* ThorRecomp 2026-12-31: generated code needs no stack trampolines. */
 +    ++phnum;
      d->phnum = phnum;
      d->phdr = tcc_mallocz(phnum * sizeof(ElfW(Phdr)));
