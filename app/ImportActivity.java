@@ -61,6 +61,7 @@ public final class ImportActivity extends Activity {
                 if(readyJob!=null && authorized)startActivity(new Intent(this,GbaActivity.class).putExtra("local_job",readyJob).putExtra("local_sha",hash));
             });col.addView(playLocal);
             col.addView(text("Local pilot: trusted homebrew ≤64 KiB. Desktop export remains available if compilation fails.",14,MUTED));
+            col.addView(text("Uses JRickey/gba-recomp (MIT OR Apache-2.0) and TinyCC (LGPL 2.1). License texts are in APK assets/notices; complete source and rebuild instructions accompany the release. You may modify and rebuild the app and debug those modifications.",12,MUTED));
         }
         prepare=button("Prepare recompilation request",()->{
             Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"ThorRecomp-"+hash.substring(0,12)+".zip");
