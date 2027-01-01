@@ -55,7 +55,7 @@ public final class CompileService extends Service {
             handler.post(()->{
                 handler.removeCallbacks(timeout);
                 busy=false;
-                send(receiver,result==null,result==null?"Compiled; three frames match reference.":result);
+                send(receiver,result==null,result==null?"Compiled; 120 frames and CPU state match reference.":result);
                 stopSelf();
             });
         },"gba-compiler").start();

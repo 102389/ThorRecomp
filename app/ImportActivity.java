@@ -121,7 +121,13 @@ public final class ImportActivity extends Activity {
                 String saved=getPreferences(MODE_PRIVATE).getString("sha","");
                 String label=getPreferences(MODE_PRIVATE).getString("name","Selected homebrew");
                 String signer=getPreferences(MODE_PRIVATE).getString("signer","");
-                done(()->{program=data;hash=sha;name=label;expectedSigner=sha.equals(saved)&&signer.matches("[0-9a-f]{64}")?signer:null;});
+                String job=getPreferences(MODE_PRIVATE).getString("ready_job","");
+                String verified=null;
+                if(localEngine && sha.equals(saved)) {
+                    try { CompileService.verifiedJob(this,job,sha); verified=job; } catch(IOException ignored) {}
+                }
+                final String restoredJob=verified;
+                done(()->{program=data;hash=sha;name=label;readyJob=restoredJob;expectedSigner=sha.equals(saved)&&signer.matches("[0-9a-f]{64}")?signer:null;});
             } catch(Exception e){ fail(e); }
         });
     }
@@ -138,7 +144,7 @@ public final class ImportActivity extends Activity {
                     HomebrewRequest.validate(data);
                     String sha=HomebrewRequest.hash(data), label=displayName(uri);
                     persist(data);
-                    getPreferences(MODE_PRIVATE).edit().putString("sha",sha).putString("name",label).remove("signer").commit();
+                    getPreferences(MODE_PRIVATE).edit().putString("sha",sha).putString("name",label).remove("signer").remove("ready_job").commit();
                     done(()->{program=data;hash=sha;name=label;expectedSigner=null;readyJob=null;status.setText("Imported privately. Choose a recompilation method.");});
                 } catch(Exception e) { fail(e); }
             });
@@ -185,7 +191,7 @@ public final class ImportActivity extends Activity {
                 HomebrewRequest.validate(data);
                 String sha=HomebrewRequest.hash(data);
                 persist(data);
-                getPreferences(MODE_PRIVATE).edit().putString("sha",sha).putString("name","Original palette test").remove("signer").commit();
+                getPreferences(MODE_PRIVATE).edit().putString("sha",sha).putString("name","Original palette test").remove("signer").remove("ready_job").commit();
                 done(()->{program=data;hash=sha;name="Original palette test";expectedSigner=null;readyJob=null;status.setText("Built-in test loaded. Recompile on this device.");});
             } catch(Exception e){fail(e);}
         });
@@ -196,6 +202,7 @@ public final class ImportActivity extends Activity {
         final String sha=hash;
         final byte[] input=program;
         readyJob=null;
+        getPreferences(MODE_PRIVATE).edit().remove("ready_job").apply();
         setBusy(true);status.setText("Compiling with upstream GBA + TinyCC…");
         try {
             File dir=CompileService.jobDirectory(this,job);
@@ -208,6 +215,7 @@ public final class ImportActivity extends Activity {
                     if(completed[0]||closed)return;
                     completed[0]=true;
                     readyJob=code==1&&sha.equals(hash)?job:null;
+                    if(readyJob!=null) getPreferences(MODE_PRIVATE).edit().putString("ready_job",readyJob).apply();
                     status.setText(result.getString("message","Compiler returned no diagnostics"));setBusy(false);
                 }
             };
