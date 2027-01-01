@@ -19,9 +19,20 @@ sha256sum build/gba-runtime/program.bin | cut -d' ' -f1 > "$out/assets/program.s
 "$ndk/aarch64-linux-android33-clang" -shared -O2 -fPIC -Wl,--no-undefined,-z,noexecstack,-z,max-page-size=16384 \
     -Wl,-soname,libthor_gba.so android-runtime/gba_jni.c build/gba-runtime/android/libthor_gba.a \
     -ldl -llog -lm -o "$out/lib/arm64-v8a/libthor_gba.so"
-javac --release 11 -cp "$ANDROID_JAR" -d "$out/classes" app/GbaActivity.java
+javac --release 11 -cp "$ANDROID_JAR" -d "$out/classes" app/GbaActivity.java app/HomebrewRequest.java app/ImportActivity.java
 d8 --min-api 33 --lib "$ANDROID_JAR" --output "$out" "$out"/classes/org/thorrecomp/gba/*.class
-aapt2 link -I "$ANDROID_JAR" --manifest app/GbaManifest.xml -A "$out/assets" -o "$out/raw.apk"
+hash=$(cat "$out/assets/program.sha256")
+package=org.thorrecomp.gba.manager
+manifest=app/GbaManifest.xml
+dest=build/ThorRecomp-GBA-importer-arm64.apk
+rename=()
+if [[ -n "${GBA_HOMEBREW_FILE:-}" ]]; then
+   package="org.thorrecomp.gba.p${hash:0:24}"
+   manifest=app/GbaPreparedManifest.xml
+   dest="build/ThorRecomp-GBA-${hash:0:24}.apk"
+   rename=(--rename-manifest-package "$package")
+fi
+aapt2 link -I "$ANDROID_JAR" --manifest "$manifest" "${rename[@]}" -A "$out/assets" -o "$out/raw.apk"
 (cd "$out" && zip -q -0 raw.apk classes.dex lib/arm64-v8a/libthor_gba.so)
 zipalign -f -P 16 4 "$out/raw.apk" "$out/aligned.apk"
 keytool -genkeypair -keystore "$out/temp.p12" -alias dev -keyalg RSA -keysize 2048 -storepass android -keypass android -dname "CN=ThorRecomp GBA Local Test" -validity 365
@@ -31,5 +42,15 @@ zipalign -c -P 16 4 "$out/dev.apk"
 "$ndk/llvm-readelf" -h "$out/lib/arm64-v8a/libthor_gba.so" | grep -E 'Machine|Type'
 "$ndk/llvm-readelf" -d "$out/lib/arm64-v8a/libthor_gba.so" | grep NEEDED
 aapt dump badging "$out/dev.apk" | grep -E 'sdkVersion|targetSdkVersion|native-code|package:'
-cp "$out/dev.apk" build/ThorRecomp-GBA-dev-arm64.apk
-sha256sum build/ThorRecomp-GBA-dev-arm64.apk
+cp "$out/dev.apk" "$dest"
+sha256sum "$dest"
+if [[ -n "${GBA_HOMEBREW_FILE:-}" ]]; then
+    signer=$(apksigner verify --print-certs "$dest" | awk '/Signer #1 certificate SHA-256 digest:/{print $NF}')
+    [[ "$signer" =~ ^[0-9a-f]{64}$ ]]
+    python3 - "$dest" "$hash" "$package" "$signer" <<'PYR'
+import hashlib,json,pathlib,sys
+path=pathlib.Path(sys.argv[1])
+receipt={"schema":1,"backend":"gba","revision":"de4edf59b872d887046d6a3b005e2df551b6d44c","target":"android-33-arm64-v8a","sha256":sys.argv[2],"package":sys.argv[3],"signer_sha256":sys.argv[4],"apk_sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
+path.with_suffix(".receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
+PYR
+fi

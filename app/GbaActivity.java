@@ -53,7 +53,7 @@ public final class GbaActivity extends Activity {
         title.setTextColor(0xfff1f5f9); title.setTextSize(22); col.addView(title);
         status = new TextView(this); status.setTextColor(0xff93c5fd); status.setText("Starting original AOT diagnostic…"); col.addView(status);
         panel = new Display(); col.addView(panel,new LinearLayout.LayoutParams(-1,0,1));
-        TextView hint = new TextView(this); hint.setText("A / controller input is forwarded to the prepared homebrew. No in-app game importer. Default diagnostic: hold A to change color.");
+        TextView hint = new TextView(this); hint.setText("A / controller input is forwarded to the prepared homebrew. Use the separate manager to prepare another homebrew. Default diagnostic: hold A to change color.");
         hint.setTextColor(0xffe2e8f0); col.addView(hint);
         Button a = new Button(this); a.setText("A"); a.setOnTouchListener((v,event) -> {
             int action=event.getActionMasked();
