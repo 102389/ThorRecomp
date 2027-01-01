@@ -71,6 +71,20 @@ public final class ImportActivity extends Activity {
         receipt=button("Import build receipt",()->pick(RECEIPT,"application/json")); col.addView(receipt);
         launch=button("Verify and launch installed homebrew",this::launchPrepared); col.addView(launch);
         clear=button("Remove selected program",this::clearSelected); col.addView(clear);
+        col.addView(button("View crash diagnostics",()->io.submit(()->{
+            try {
+                CrashDiagnostics.collect(this);
+                String report=CrashDiagnostics.recent(this);
+                runOnUiThread(()->{if(!closed)new android.app.AlertDialog.Builder(this)
+                    .setTitle("Crash diagnostics").setMessage(report)
+                    .setPositiveButton("Close",null)
+                    .setNeutralButton("Copy report",(d,w)->{
+                        android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);
+                        if(clipboard!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ThorRecomp diagnostics",report));
+                    }).show();});
+            } catch(Exception e){runOnUiThread(()->{if(!closed)status.setText("Diagnostics unavailable");});}
+        })));
+        io.submit(()->{try{CrashDiagnostics.collect(this);}catch(RuntimeException ignored){}});
         col.addView(button("Run bundled runtime diagnostic",()->startActivity(new Intent(this,GbaActivity.class))));
         status=text("",14,BLUE); col.addView(status);
         scroll.addView(col); setContentView(scroll);
